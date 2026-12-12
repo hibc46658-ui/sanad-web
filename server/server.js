@@ -13,12 +13,16 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const GROQ_API_KEY = String(process.env.GROQ_API_KEY || '').trim();
 const GROQ_MODEL = String(
-  process.env.GROQ_MODEL || process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b'
+  process.env.GROQ_MODEL || process.env.GROQ_TEXT_MODEL || 'llama-3.3-70b-versatile'
 ).trim();
 const GROQ_VISION_MODEL = String(
   process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
 ).trim();
-const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 700), 250), 1500);
+const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 550), 200), 1200);
+const MAX_CONTRACT_TEXT_CHARS = Math.min(
+  Math.max(Number(process.env.MAX_CONTRACT_TEXT_CHARS || 3500), 1000),
+  8000
+);
 const SERVICE_ACCOUNT_PATH =
   process.env.FIREBASE_SERVICE_ACCOUNT_PATH ||
   process.env.GOOGLE_APPLICATION_CREDENTIALS ||
@@ -49,7 +53,11 @@ app.use(
   cors({
     origin(origin, cb) {
       if (!origin) return cb(null, true);
-      if (allowedOrigins.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(origin) || origin.endsWith('.github.io')) {
+      if (
+        allowedOrigins.includes(origin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(origin) ||
+        origin.endsWith('.github.io')
+      ) {
         return cb(null, true);
       }
       return cb(new Error('Origin not allowed by CORS'));
@@ -67,15 +75,36 @@ function getCountryLegalContext(country, type) {
   const c = String(country || '').trim();
   const t = String(type || '').trim();
   const baseByCountry = {
-    'السعودية': 'الأنظمة المعمول بها في المملكة العربية السعودية (نظام العمل السعودي، تنظيم الإيجار/منصة إيجار، نظام الشركات، ونظام المعاملات المدنية).',
-    'البحرين': 'القوانين والأنظمة المعمول بها في مملكة البحرين (قانون العمل في القطاع الأهلي، قانون الإيجار، وقانون الشركات التجارية).',
-    'الإمارات': 'التشريعات الاتحادية والمحلية في دولة الإمارات العربية المتحدة (قانون تنظيم علاقات العمل، قوانين الإيجار حسب الإمارة، وقانون الشركات التجارية).',
-    'الكويت': 'القوانين والأنظمة المعمول بها في دولة الكويت (قانون العمل في القطاع الأهلي، قانون إيجار العقارات، وقانون الشركات).',
-    'عُمان': 'القوانين والمراسيم السلطانية في سلطنة عُمان (قانون العمل العُماني، قانون الإيجار، وقانون الشركات التجارية).',
-    'قطر': 'القوانين والأنظمة المعمول بها في دولة قطر (قانون العمل القطري، قانون إيجار العقارات، وقانون الشركات التجارية).'
+    'السعودية': 'الأنظمة المعمول بها في المملكة العربية السعودية (نظام العمل، الإيجار، الشركات، والمعاملات المدنية).',
+    'البحرين': 'القوانين والأنظمة في مملكة البحرين (العمل، الإيجار، والشركات التجارية).',
+    'الإمارات': 'التشريعات في دولة الإمارات العربية المتحدة (علاقات العمل، الإيجار، والشركات التجارية).',
+    'الكويت': 'القوانين والأنظمة في دولة الكويت (العمل، إيجار العقارات، والشركات).',
+    'عُمان': 'القوانين والمراسيم في سلطنة عُمان (العمل، الإيجار، والشركات التجارية).',
+    'قطر': 'القوانين والأنظمة في دولة قطر (العمل، إيجار العقارات، والشركات التجارية).'
   };
-  const countryLine = baseByCountry[c] || `الأنظمة والتشريعات المعمول بها في ${c || 'الدولة المختارة'}.`;
-  return `${countryLine} ركّز على تطبيق أحكام ${t || 'العقد'} وفق ممارسات وتنظيمات ${c || 'الدولة المحددة'}.`;
+  const countryLine = baseByCountry[c] || `الأنظمة والتشريعات في ${c || 'الدولة المختارة'}.`;
+  return `${countryLine} ركّز على ${t || 'العقد'} في ${c || 'الدولة المحددة'}.`;
+}
+
+function clipTextWithNotice(rawText, maxChars) {
+  const cleaned = String(rawText || '').trim();
+  if (!cleaned) return { text: '', truncated: false };
+  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false };
+  return {
+    text: `${cleaned.slice(0, maxChars)}\n\n[ملاحظة: تم اقتطاع بقية النص لتقليل استهلاك حد الرموز في الدقيقة]`,
+    truncated: true
+  };
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function extractRetrySeconds(message) {
+  const match = String(message || '').match(/try again in\s+([\d.]+)s/i);
+  if (!match) return 0;
+  const sec = Number(match[1]);
+  return Number.isFinite(sec) ? Math.min(Math.max(sec, 1), 8) : 0;
 }
 
 async function requireAuth(req, res, next) {
@@ -88,7 +117,7 @@ async function requireAuth(req, res, next) {
     const decoded = await admin.auth().verifyIdToken(match[1]);
     req.user = decoded;
     return next();
-  } catch (err) {
+  } catch {
     return res.status(401).json({ error: 'رمز الدخول غير صالح أو منتهي الصلاحية.' });
   }
 }
@@ -108,20 +137,42 @@ async function callGroq({
   };
   if (responseFormat) payload.response_format = responseFormat;
 
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${GROQ_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error?.message || `Groq API error (${response.status})`);
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) {
+      return data.choices?.[0]?.message?.content || '';
+    }
+
+    const errMsg = data.error?.message || `Groq API error (${response.status})`;
+    const isRateLimit = response.status === 429 || /rate limit|tokens per minute|tpm/i.test(errMsg);
+    const retrySec = extractRetrySeconds(errMsg);
+
+    if (isRateLimit && attempt === 0 && retrySec > 0 && retrySec <= 6) {
+      await sleep(Math.ceil(retrySec * 1000) + 250);
+      continue;
+    }
+
+    if (isRateLimit) {
+      throw new Error(
+        retrySec > 0
+          ? `تم الوصول للحد المؤقت لرموز النموذج في الدقيقة. أعد المحاولة بعد ${retrySec} ثوانٍ أو قلّل طول النص.`
+          : 'تم الوصول للحد المؤقت لرموز النموذج في الدقيقة. انتظر بضع ثوانٍ ثم أعد المحاولة.'
+      );
+    }
+
+    throw new Error(errMsg);
   }
-  return data.choices?.[0]?.message?.content || '';
+
+  return '';
 }
 
 function safeJsonParse(raw) {
@@ -144,13 +195,43 @@ function safeJsonParse(raw) {
   }
 }
 
+function normalizeScore(val, fallback) {
+  const num = Number(String(val ?? '').replace('%', '').trim());
+  if (Number.isFinite(num) && num >= 0 && num <= 100) {
+    return Math.max(5, Math.min(95, Math.round(num)));
+  }
+  return fallback;
+}
+
+function normalizeLevel(rawLevel, score) {
+  const s = String(rawLevel || '').trim();
+  if (s === 'مرتفع' || s.toLowerCase() === 'high') return 'مرتفع';
+  if (s === 'متوسط' || s.toLowerCase() === 'medium') return 'متوسط';
+  if (s === 'منخفض' || s.toLowerCase() === 'low') return 'منخفض';
+  if (score >= 65) return 'مرتفع';
+  if (score >= 35) return 'متوسط';
+  return 'منخفض';
+}
+
 function normalizeReport(parsed, fallbackText, fallbackObj = {}) {
   if (parsed && typeof parsed === 'object') {
+    const riskScore = normalizeScore(
+      parsed.riskPercent ?? parsed.risk_percent,
+      normalizeScore(fallbackObj.riskPercent, 45)
+    );
+    const riskLevel = normalizeLevel(
+      parsed.riskLevel ?? parsed.risk_level ?? fallbackObj.riskLevel,
+      riskScore
+    );
+    const suitabilityScore = normalizeScore(
+      parsed.suitabilityPercent ?? parsed.suitability_percent,
+      normalizeScore(fallbackObj.suitabilityPercent, 75)
+    );
+
     return {
-      riskPercent: parsed.riskPercent ?? parsed.risk_percent ?? fallbackObj.riskPercent ?? 50,
-      riskLevel: parsed.riskLevel ?? parsed.risk_level ?? fallbackObj.riskLevel ?? 'متوسط',
-      suitabilityPercent:
-        parsed.suitabilityPercent ?? parsed.suitability_percent ?? fallbackObj.suitabilityPercent ?? 70,
+      riskPercent: riskScore,
+      riskLevel,
+      suitabilityPercent: suitabilityScore,
       summary: parsed.summary || fallbackText || fallbackObj.summary || 'ملخص استرشادي للعقد.',
       obligations: parsed.obligations || fallbackObj.obligations || 'راجع الالتزامات في الملخص.',
       dates: parsed.dates || fallbackObj.dates || 'غير محدد في الرد المهيكل.',
@@ -159,10 +240,14 @@ function normalizeReport(parsed, fallbackText, fallbackObj = {}) {
     };
   }
 
+  const riskScore = normalizeScore(fallbackObj.riskPercent, 45);
+  const riskLevel = normalizeLevel(fallbackObj.riskLevel, riskScore);
+  const suitabilityScore = normalizeScore(fallbackObj.suitabilityPercent, 75);
+
   return {
-    riskPercent: fallbackObj.riskPercent ?? 50,
-    riskLevel: fallbackObj.riskLevel ?? 'متوسط',
-    suitabilityPercent: fallbackObj.suitabilityPercent ?? 70,
+    riskPercent: riskScore,
+    riskLevel,
+    suitabilityPercent: suitabilityScore,
     summary: String(fallbackText || '').trim() || 'تعذر استخراج ملخص مهيكل؛ راجع النص مع مختص.',
     obligations: fallbackObj.obligations || 'راجع التفاصيل الواردة في الملخص.',
     dates: fallbackObj.dates || 'غير محدد.',
@@ -282,28 +367,23 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
     }
 
     const legalContext = getCountryLegalContext(country, type);
+    const clippedText = clipTextWithNotice(
+      contractText,
+      imageDataUrl ? 2200 : MAX_CONTRACT_TEXT_CHARS
+    );
 
-    const systemPrompt = `أنت مساعد تحليل عقود قانوني باللغة العربية لنظام "سَنَد".
-المرجع النظامي: ${legalContext}
-أجب بصيغة JSON صالحة فقط بدون أي نص خارج JSON بالمفاتيح التالية:
-{
-  "riskPercent": رقم من 0 إلى 100,
-  "riskLevel": "منخفض" أو "متوسط" أو "مرتفع",
-  "suitabilityPercent": رقم من 0 إلى 100 يمثل وضوح واكتمال بنود العقد,
-  "summary": "ملخص واضح ومختصر للعقد وأطرافه وموضوعه",
-  "obligations": "أبرز الحقوق والالتزامات لكل طرف وفق نظام ${country}",
-  "dates": "المدد والتواريخ والإشعارات والالتزامات الزمنية المذكورة أو غير المذكورة",
-  "risks": "البنود الحساسة أو الثغرات أو المخاطر التي تستحق الانتباه مع مراعاة أنظمة ${country}",
-  "questions": ["سؤال مقترح 1", "سؤال مقترح 2", "سؤال مقترح 3"]
-}
-لا تقدم فتوى أو استشارة قانونية ملزمة، واجعل التنبيه واضحاً بأن المراجعة استرشادية.`;
+    const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
+المرجع: ${legalContext}
+أجب بـ JSON فقط بالمفاتيح التالية بدون نص خارجي:
+{"riskPercent":45,"riskLevel":"متوسط","suitabilityPercent":75,"summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2","سؤال 3"]}
+اجعل النقاط موجزة ودقيقة ووضّح أن التحليل استرشادي أولي وليس استشارة ملزمة.`;
 
     const userContent = imageDataUrl
       ? [
           {
             type: 'text',
             text: `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\n${
-              contractText ? `ملاحظات أو نص إضافي:\n${contractText.slice(0, 8000)}` : 'استخرج وحلل محتوى العقد الظاهر في الصورة.'
+              clippedText.text ? `ملاحظات أو نص إضافي:\n${clippedText.text}` : 'حلل محتوى العقد الظاهر في الصورة.'
             }`
           },
           {
@@ -311,7 +391,7 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
             image_url: { url: imageDataUrl }
           }
         ]
-      : `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\n\nنص العقد:\n${contractText.slice(0, 10000)}`;
+      : `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\n\nنص العقد:\n${clippedText.text}`;
 
     const chosenModel = imageDataUrl ? GROQ_VISION_MODEL : GROQ_MODEL;
 
@@ -327,7 +407,10 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
           { role: 'user', content: userContent }
         ]
       });
-    } catch {
+    } catch (primaryErr) {
+      if (/حد الرموز في الدقيقة|rate limit/i.test(primaryErr.message)) {
+        throw primaryErr;
+      }
       rawReply = await callGroq({
         model: chosenModel,
         temperature: 0.2,
@@ -335,7 +418,7 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
         messages: [
           {
             role: 'system',
-            content: `أنت مساعد تحليل عقود قانوني باللغة العربية لنظام "سَنَد". ${legalContext} قدّم تحليلاً مختصراً وواضحاً يشمل الملخص، الحقوق والالتزامات، التواريخ، والمخاطر حسب أنظمة ${country}. التنبيه: مراجعة استرشادية أولية وليست استشارة قانونية ملزمة.`
+            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدّم ملخصاً موجزاً للحقوق والالتزامات والتواريخ والمخاطر (مراجعة استرشادية أولية).`
           },
           { role: 'user', content: userContent }
         ]
@@ -343,7 +426,12 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
     }
 
     const parsed = safeJsonParse(rawReply);
-    return res.json({ report: normalizeReport(parsed, rawReply) });
+    const report = normalizeReport(parsed, rawReply);
+    if (clippedText.truncated) {
+      report.risks = `${report.risks}\n\n• تم تحليل الجزء الأول من النص (${MAX_CONTRACT_TEXT_CHARS} حرف) للحفاظ على حد الرموز في الدقيقة.`.trim();
+    }
+
+    return res.json({ report });
   } catch (err) {
     console.error('analyze-contract error:', err);
     return res.status(500).json({ error: err.message || 'حدث خطأ أثناء تحليل العقد.' });
@@ -363,17 +451,16 @@ app.post('/api/reanalyze-contract', requireAuth, async (req, res) => {
     }
 
     const legalContext = getCountryLegalContext(country, type);
-    const systemPrompt = `أنت مساعد تحليل عقود قانوني باللغة العربية لنظام "سَنَد".
-المرجع النظامي: ${legalContext}
-أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) مع مراعاة أنظمة ${country || 'الدولة المختارة'}.
-أرجع JSON فقط بدون أي علامات markdown أو نص إضافي بالبنية التالية:
-{"riskPercent":50,"riskLevel":"متوسط","suitabilityPercent":75,"summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
+    const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
+المرجع: ${legalContext}
+أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) وأرجع JSON فقط:
+{"riskPercent":45,"riskLevel":"متوسط","suitabilityPercent":75,"summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
 
     const userPrompt = `العقد: ${name} | الدولة: ${country} | النوع: ${type}
 المخاطر السابقة: ${previousReport.riskLevel || 'غير محدد'} (${previousReport.riskPercent ?? 'غير محدد'}%)
-البنود السابقة: ${String(previousReport.risks || '').slice(0, 600)}
+البنود السابقة: ${String(previousReport.risks || '').slice(0, 450)}
 إجابات العميل:
-${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 200)} => ${a.answer ? 'صح' : 'خطأ'}`).join('\n')}`;
+${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 160)} => ${a.answer ? 'صح' : 'خطأ'}`).join('\n')}`;
 
     let rawReply = '';
     try {
@@ -387,7 +474,10 @@ ${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 200)} => 
           { role: 'user', content: userPrompt }
         ]
       });
-    } catch {
+    } catch (primaryErr) {
+      if (/حد الرموز في الدقيقة|rate limit/i.test(primaryErr.message)) {
+        throw primaryErr;
+      }
       rawReply = await callGroq({
         model: GROQ_MODEL,
         temperature: 0.2,
@@ -395,7 +485,7 @@ ${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 200)} => 
         messages: [
           {
             role: 'system',
-            content: `أنت مساعد تحليل عقود قانوني باللغة العربية لنظام "سَنَد". ${legalContext} لخّص تحديث تقييم العقد بناءً على إجابات العميل حسب أنظمة ${country || 'الدولة المختارة'}.`
+            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} لخّص تحديث التقييم بناءً على إجابات العميل.`
           },
           { role: 'user', content: userPrompt }
         ]
@@ -421,24 +511,17 @@ app.post('/api/advisor', requireAuth, async (req, res) => {
     const country = (req.body.country || '').trim();
     const topic = (req.body.topic || '').trim();
     const role = (req.body.role || '').trim();
-    const question = (req.body.question || '').trim();
+    const question = String(req.body.question || '').trim().slice(0, 2000);
 
     if (!question) {
       return res.status(400).json({ error: 'السؤال مطلوب.' });
     }
 
     const legalContext = getCountryLegalContext(country, topic);
-    const systemPrompt = `أنت "مستشار سند"، مساعد قانوني معلوماتي باللغة العربية يركز على الأنظمة الخليجية (${country || 'الخليج'}).
-المرجع النظامي: ${legalContext}
-السياق:
-- الدولة: ${country || 'غير محددة'}
-- نوع الموضوع: ${topic || 'غير محدد'}
-- صفة السائل: ${role || 'غير محددة'}
-
-قدم إجابة منظمة ومباشرة وواضحة توضح:
-1. الفكرة النظامية العامة والمبادئ ذات الصلة في ${country || 'الدولة المختارة'}.
-2. الخطوات أو المستندات أو النقاط العملية التي ينبغي الانتباه لها.
-3. تنبيهاً موجزاً بأن الإجابة معلوماتية استرشادية وليست بديلاً عن المحامي أو الجهة الرسمية.`;
+    const systemPrompt = `أنت "مستشار سند"، مساعد قانوني معلوماتي مختصر باللغة العربية لـ (${country || 'الخليج'}).
+المرجع: ${legalContext}
+السياق: الدولة=${country || 'غير محددة'} | الموضوع=${topic || 'غير محدد'} | الصفة=${role || 'غير محددة'}.
+اذكر بإيجاز: 1) المبدأ النظامي العام 2) الخطوات أو النقاط العملية 3) تنبيه بأنها معلومة استرشادية وليست بديلاً عن المحامي.`;
 
     const answer = await callGroq({
       model: GROQ_MODEL,

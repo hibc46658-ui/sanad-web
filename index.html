@@ -185,7 +185,7 @@
   <main class="main-area">
     <header class="topbar">
       <div class="topbar-start">
-        <button id="menuBtn" class="icon-btn mobile-menu" aria-label="فتح القائمة" type="button"><i class="bi bi-list"></i></button>
+        <button id="menuBtn" class="icon-btn mobile-menu" aria-label="فتح أو إغلاق القائمة" type="button"><i class="bi bi-list"></i></button>
         <button id="backPageBtn" class="icon-btn" aria-label="رجوع للصفحة السابقة" type="button" title="رجوع للصفحة السابقة">
           <i class="bi bi-arrow-right"></i>
         </button>
@@ -455,17 +455,17 @@
 
               <div class="form-section-title">
                 <span>02</span>
-                <div><b><i class="bi bi-file-earmark-text"></i> محتوى العقد</b><small>الصق النص أو اختر ملفاً</small></div>
+                <div><b><i class="bi bi-file-earmark-text"></i> محتوى العقد</b><small>الصق النص أو اختر ملفاً أو صورة</small></div>
               </div>
 
               <label class="form-label" for="contractText"><i class="bi bi-align-right"></i> نص العقد</label>
               <textarea id="contractText" class="form-control contract-text" rows="8" placeholder="الصق نص العقد هنا... إذا كان العقد طويلاً يمكنك إرفاق ملف PDF أو صورة."></textarea>
 
               <div class="upload-zone" id="uploadZone">
-                <input id="contractFile" type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" hidden>
+                <input id="contractFile" type="file" accept=".txt,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,application/pdf,image/*" hidden>
                 <div class="upload-icon"><i class="bi bi-cloud-arrow-up"></i></div>
-                <b>اسحب الملف إلى هنا أو <button type="button" id="browseFile" class="text-link"><i class="bi bi-folder2"></i> تصفح الملفات</button></b>
-                <small><i class="bi bi-paperclip"></i> PDF أو PNG أو JPG أو WEBP أو TXT — حتى 12MB</small>
+                <b>اسحب الملف أو الصورة إلى هنا أو <button type="button" id="browseFile" class="text-link"><i class="bi bi-folder2"></i> تصفح الملفات</button></b>
+                <small><i class="bi bi-paperclip"></i> PDF أو PNG أو JPG أو WEBP أو TXT أو DOC/DOCX — حتى 12MB</small>
                 <div id="fileInfo" class="file-info d-none"></div>
               </div>
 
@@ -693,11 +693,11 @@
             <div class="col-md-7">
               <label class="form-label d-block"><i class="bi bi-journal-bookmark"></i> اختر نوع النظام / الموضوع</label>
               <div id="lawTopicChips" class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn active" data-law-topic="نظام العمل">نظام العمل</button>
-                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="نظام الإيجار">نظام الإيجار</button>
-                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="النظام التجاري والشركات">النظام التجاري والشركات</button>
-                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="العقود والخدمات">العقود والخدمات</button>
-                <button type="button" class="btn bi-journal-bookmark btn-sm btn-outline-soft law-chip-btn" data-law-topic="المطالبات والمنازعات">المطالبات والمنازعات</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn active" data-law-topic="نظام العمل"><i class="bi bi-briefcase"></i> نظام العمل</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="نظام الإيجار"><i class="bi bi-house-door"></i> نظام الإيجار</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="النظام التجاري والشركات"><i class="bi bi-building"></i> النظام التجاري والشركات</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="العقود والخدمات"><i class="bi bi-file-earmark-text"></i> العقود والخدمات</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="المطالبات والمنازعات"><i class="bi bi-scale"></i> المطالبات والمنازعات</button>
               </div>
             </div>
           </div>
@@ -779,7 +779,7 @@
       <button type="button" id="closeTermsModal" class="icon-btn" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
     </div>
     <div style="font-size:.88rem; line-height:1.8;">
-      <p><strong>1. طبيعة الخدمة الإرشادية:</strong> توفر منصة «سَنَد» تحليلاً أولياً وتوجيهات معلوماتية استرشادية للعقود والأنظمة، ولا تُعدّ استشارة قانونية ملزمة أو تمثيلاً نظامياً أو بديلاً عن المحامي المرخص أو الجهة الرسمية المختصة.</p>
+      <p><strong>1. طبيعة الخدمة الإرشادية:</strong> توفر منصة «سَنَد» تحليلاً أولياً وتوجيهات معلوماتية استرشادية للعقود والأنظمة، ولا تُعدّ استشارة قانونية ملزمة أو تمثيلاً نظامياً أو بديلاً عن المحامي المرخص أو الجهات الرسمية المختصة.</p>
       <p><strong>2. مسؤولية المستخدم:</strong> يقر المستخدم بصلاحيته لمراجعة المستندات المرفوعة، ويتجنب إدخال أرقام الهوية أو البيانات البنكية أو المعلومات الحساسة غير اللازمة، ويتحقق من النصوص الرسمية قبل أي التزام أو إجراء.</p>
       <p><strong>3. الخصوصية:</strong> تُستخدم البيانات والملفات لأغراض تشغيل الحساب وتقديم التحليل المطلوب وفق سياسة الخصوصية المعتمدة في المنصة.</p>
     </div>

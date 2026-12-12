@@ -22,6 +22,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 const API_BASE = API_BASE_URL;
 const countries = ['السعودية', 'البحرين', 'الإمارات', 'الكويت', 'عُمان', 'قطر'];
+const ALLOWED_UPLOAD_EXTS = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'txt', 'doc', 'docx'];
 
 const pageNames = {
   overview: 'الرئيسية',
@@ -130,6 +131,27 @@ function formatFieldText(value, fallback = 'غير متاح') {
   return text || fallback;
 }
 
+function parsePercentValue(value, fallback = 45) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(5, Math.min(95, Math.round(value)));
+  }
+  const cleaned = Number(String(value ?? '').replace('%', '').trim());
+  if (Number.isFinite(cleaned) && cleaned > 0) {
+    return Math.max(5, Math.min(95, Math.round(cleaned)));
+  }
+  return fallback;
+}
+
+function resolveRiskLevelLabel(rawLevel, percent) {
+  const txt = String(rawLevel || '').trim();
+  if (txt.includes('مرتفع') || txt.toLowerCase().includes('high')) return 'مرتفع';
+  if (txt.includes('متوسط') || txt.toLowerCase().includes('medium')) return 'متوسط';
+  if (txt.includes('منخفض') || txt.toLowerCase().includes('low')) return 'منخفض';
+  if (percent >= 65) return 'مرتفع';
+  if (percent >= 35) return 'متوسط';
+  return 'منخفض';
+}
+
 function toast(message) {
   const el = $('#toast');
   if (!el) return;
@@ -156,9 +178,29 @@ function setBusy(button, busy, label) {
   }
 }
 
+function isMobileLayout() {
+  return window.innerWidth <= 991;
+}
+
 function closeSidebar() {
   $('#sidebar')?.classList.remove('open');
   $('#sidebarScrim')?.classList.remove('show');
+}
+
+function toggleSidebarMenu() {
+  const sidebar = $('#sidebar');
+  const scrim = $('#sidebarScrim');
+  const shell = $('.app-shell');
+  if (!sidebar) return;
+
+  if (isMobileLayout()) {
+    const willOpen = !sidebar.classList.contains('open');
+    sidebar.classList.toggle('open', willOpen);
+    scrim?.classList.toggle('show', willOpen);
+  } else {
+    const collapsed = shell?.classList.toggle('sidebar-collapsed');
+    localStorage.setItem('sanadSidebarCollapsed', String(Boolean(collapsed)));
+  }
 }
 
 function updateBackButtonsState() {
@@ -170,9 +212,8 @@ function updateBackButtonsState() {
 }
 
 function syncAnalyzeNavVisibility() {
-  const hideInSidebar = currentRole !== 'admin';
   $$('#sidebar [data-page="analyze"], #sideNav [data-page="analyze"]').forEach(el => {
-    el.classList.toggle('d-none', hideInSidebar);
+    el.classList.remove('d-none');
   });
 }
 
@@ -220,7 +261,7 @@ $$('[data-clients-section]').forEach(btn => {
       setPage('clients');
     }
     setClientsSection(sec);
-    closeSidebar();
+    if (isMobileLayout()) closeSidebar();
   });
 });
 
@@ -241,11 +282,12 @@ function setPage(page, options = {}) {
   $$('.nav-link[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   const pageLabel = $('#currentPageName');
   if (pageLabel) pageLabel.textContent = pageNames[page] || 'سند';
-  closeSidebar();
+  if (isMobileLayout()) closeSidebar();
   updateBackButtonsState();
   syncAnalyzeNavVisibility();
 
-  if (page === 'overview') mountOverviewQuickAnalyze();
+  if (page === 'overview') renderStats();
+  if (page === 'analyze') getContractScannerBox();
   if (page === 'profile') populateProfileForm();
   if (page === 'contracts') {
     renderClientFilterBanner();
@@ -325,6 +367,8 @@ function applyRoleUI(role) {
   $('#adminClientsNavGroup')?.classList.toggle('d-none', !isAdmin);
   syncAnalyzeNavVisibility();
 
+  $('#overviewQuickAnalyzeBox')?.remove();
+
   const banner = $('#overviewBanner');
   const eyebrow = $('#overviewEyebrow');
   const title = $('#overviewTitle');
@@ -347,10 +391,10 @@ function applyRoleUI(role) {
     if ($('#recentContractsTitle')) $('#recentContractsTitle').innerHTML = '<i class="bi bi-clock-history"></i> أحدث العقود المحفوظة';
     if (eyebrow) eyebrow.innerHTML = '<i class="bi bi-sparkles"></i> OVERVIEW';
     if (title) title.innerHTML = 'أهلاً بك في سند <span>👋</span>';
-    if (subtitle) subtitle.textContent = 'نظرة سريعة على المؤشرات وآخر العقود المحفوظة، مع تحليل عقد مباشر من الرئيسية.';
+    if (subtitle) subtitle.textContent = 'نظرة سريعة على المؤشرات وآخر العقود المحفوظة.';
   }
 
-  mountOverviewQuickAnalyze();
+  renderStats();
 }
 
 function populateProfileForm() {
@@ -410,7 +454,7 @@ function formatDate(value) {
 }
 
 function formatRiskMetric(value) {
-  if (value === null || value === undefined || value === '') return 'غير متاح';
+  if (value === null || value === undefined || value === '') return '45%';
   const str = String(value).trim();
   return str.endsWith('%') ? str : `${str}%`;
 }
@@ -486,6 +530,40 @@ function renderStats() {
   if ($('#statRisk')) $('#statRisk').textContent = contracts.filter(contractNeedsReview).length;
   if ($('#statClients')) $('#statClients').textContent = clients.length;
   if ($('#statAdminHelp')) $('#statAdminHelp').textContent = helpRequests.length;
+
+  const statsGrid = $('#page-overview .stats-grid');
+  if (!statsGrid) return;
+
+  let analyzeCard = $('#overviewAnalyzeStatCard');
+  if (!analyzeCard) {
+    analyzeCard = document.createElement('article');
+    analyzeCard.id = 'overviewAnalyzeStatCard';
+    analyzeCard.className = 'stat-card clickable-stat';
+    analyzeCard.setAttribute('role', 'button');
+    analyzeCard.setAttribute('tabindex', '0');
+    analyzeCard.innerHTML = `
+      <div class="stat-top">
+        <span>تحليل عقد</span>
+        <div class="stat-icon blue"><i class="bi bi-file-earmark-medical"></i></div>
+      </div>
+      <div class="analyze-card-body">
+        <span class="analyze-cta-badge"><i class="bi bi-arrow-up-left"></i> ابدأ الآن</span>
+        <span class="analyze-plus-circle" aria-hidden="true"><i class="bi bi-plus-lg"></i></span>
+      </div>
+      <small><i class="bi bi-cpu"></i> فتح صفحة تحليل العقود</small>
+    `;
+
+    const openAnalyzePage = () => setPage('analyze');
+    analyzeCard.addEventListener('click', openAnalyzePage);
+    analyzeCard.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openAnalyzePage();
+      }
+    });
+
+    statsGrid.appendChild(analyzeCard);
+  }
 }
 
 $('#overviewReviewCard')?.addEventListener('click', () => {
@@ -712,8 +790,7 @@ function renderContracts() {
     btn.addEventListener('click', () => {
       const record = contracts.find(item => item.id === btn.dataset.viewContract);
       if (!record) return;
-      setPage('overview');
-      mountOverviewQuickAnalyze();
+      setPage('analyze');
       renderAnalysis(
         { report: record.report || {} },
         record.name,
@@ -1091,10 +1168,9 @@ function renderLawViewer() {
   });
 
   $('#analyzeWithLawCountryBtn', viewer)?.addEventListener('click', () => {
-    setPage('overview');
-    mountOverviewQuickAnalyze();
-    if ($('#homeQuickCountry')) $('#homeQuickCountry').value = selectedLawCountry;
-    $('#homeQuickText')?.focus();
+    setPage('analyze');
+    if ($('#country')) $('#country').value = selectedLawCountry;
+    $('#contractText')?.focus();
   });
 
   if (currentRole === 'admin') {
@@ -1574,24 +1650,35 @@ onAuthStateChanged(auth, async user => {
 });
 
 const savedSidebarState = localStorage.getItem('sanadSidebarCollapsed') === 'true';
-if (savedSidebarState && window.innerWidth >= 992) {
+if (savedSidebarState && !isMobileLayout()) {
   $('.app-shell')?.classList.add('sidebar-collapsed');
 }
 
 $('#menuBtn')?.addEventListener('click', e => {
+  e.preventDefault();
   e.stopPropagation();
-  if (window.innerWidth < 992) {
-    $('#sidebar')?.classList.toggle('open');
-    $('#sidebarScrim')?.classList.toggle('show');
-  } else {
-    const shell = $('.app-shell');
-    const collapsed = shell?.classList.toggle('sidebar-collapsed');
-    localStorage.setItem('sanadSidebarCollapsed', String(Boolean(collapsed)));
-  }
+  toggleSidebarMenu();
 });
 
-$('#closeMenuBtn')?.addEventListener('click', closeSidebar);
+$('#closeMenuBtn')?.addEventListener('click', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  closeSidebar();
+});
+
 $('#sidebarScrim')?.addEventListener('click', closeSidebar);
+
+window.addEventListener('resize', () => {
+  if (!isMobileLayout()) {
+    $('#sidebar')?.classList.remove('open');
+    $('#sidebarScrim')?.classList.remove('show');
+    if (localStorage.getItem('sanadSidebarCollapsed') === 'true') {
+      $('.app-shell')?.classList.add('sidebar-collapsed');
+    }
+  } else {
+    $('.app-shell')?.classList.remove('sidebar-collapsed');
+  }
+});
 
 $$('[data-page]').forEach(b => b.addEventListener('click', () => setPage(b.dataset.page)));
 $$('[data-go]').forEach(b => b.addEventListener('click', () => {
@@ -1636,6 +1723,144 @@ $('#addClientBtn')?.addEventListener('click', () => {
   toast('إنشاء حساب العميل يتم من شاشة إنشاء الحساب بعد الموافقة على شروط الخدمة.');
 });
 
+function getContractScannerBox() {
+  const analyzePage = $('#page-analyze');
+  if (!analyzePage) return null;
+
+  let box = $('#contractScannerBox');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'contractScannerBox';
+    box.className = 'contract-scanner-box';
+    box.innerHTML = `
+      <div class="contract-scanner-header">
+        <span id="scannerStatusText"><i class="bi bi-upc-scan"></i> الماسح الضوئي للعقد — جاهز للمسح</span>
+        <span id="scannerFileBadge" class="badge bg-primary">SCANNER</span>
+      </div>
+      <div class="contract-scanner-viewport" id="scannerViewport">
+        <div class="scanner-laser-line"></div>
+        <div id="scannerContent">
+          <div class="contract-scanner-placeholder">
+            <i class="bi bi-file-earmark-medical"></i>
+            <div>اختر ملف العقد أو صورته أو الصق النص ليتم مسحه واستخراج التحليل</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // استهداف العمود الجانبي اليساري ووضع الماسح فوق مربع "ماذا يشمل التقرير؟"
+  const asideCol =
+    analyzePage.querySelector('.analyze-aside') ||
+    analyzePage.querySelector('.analyze-layout > :last-child');
+
+  if (asideCol) {
+    if (asideCol.firstElementChild !== box) {
+      asideCol.prepend(box);
+    }
+  } else if (box.parentElement !== analyzePage) {
+    analyzePage.prepend(box);
+  }
+
+  return box;
+}
+
+function updateContractScannerPreview(file, textValue = '') {
+  const box = getContractScannerBox();
+  const content = $('#scannerContent');
+  const badge = $('#scannerFileBadge');
+  const statusText = $('#scannerStatusText');
+  if (!box || !content) return;
+
+  box.classList.remove('d-none');
+
+  if (!file && !textValue.trim()) {
+    box.classList.remove('scanning');
+    if (badge) badge.textContent = 'SCANNER';
+    if (statusText) statusText.innerHTML = `<i class="bi bi-upc-scan"></i> الماسح الضوئي للعقد — جاهز للمسح`;
+    content.innerHTML = `
+      <div class="contract-scanner-placeholder">
+        <i class="bi bi-file-earmark-medical"></i>
+        <div>اختر ملف العقد أو صورته أو الصق النص ليتم مسحه واستخراج التحليل</div>
+      </div>
+    `;
+    return;
+  }
+
+  if (file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (badge) badge.textContent = ext.toUpperCase() || 'FILE';
+    if (statusText) statusText.innerHTML = `<i class="bi bi-file-earmark-check"></i> تم تحميل: ${escapeHTML(file.name)}`;
+
+    if (file.type && file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        content.innerHTML = `<img src="${ev.target?.result || ''}" alt="معاينة العقد">`;
+      };
+      reader.readAsDataURL(file);
+    } else {
+      content.innerHTML = `
+        <div class="contract-scanner-doc-card">
+          <div><b><i class="bi bi-file-text"></i> ${escapeHTML(file.name)}</b></div>
+          <div class="tiny mt-1">الحجم: ${(file.size / 1024 / 1024).toFixed(2)} MB — جاهز للاستخراج والتحليل</div>
+        </div>
+      `;
+    }
+  } else {
+    if (badge) badge.textContent = 'نص العقد';
+    if (statusText) statusText.innerHTML = `<i class="bi bi-text-paragraph"></i> نص عقد جاهز للمسح والتحليل`;
+    content.innerHTML = `
+      <div class="contract-scanner-doc-card">
+        <div class="tiny">مقتطف من نص العقد:</div>
+        <div class="mt-1">${escapeHTML(textValue.trim().slice(0, 220))}${textValue.trim().length > 220 ? '...' : ''}</div>
+      </div>
+    `;
+  }
+}
+
+function setScannerActiveState(active, label = 'جارٍ مسح العقد واستخراج البنود...') {
+  const box = getContractScannerBox();
+  const statusText = $('#scannerStatusText');
+  if (!box) return;
+
+  updateContractScannerPreview(selectedFile, $('#contractText')?.value || '');
+  box.classList.toggle('scanning', Boolean(active));
+  if (statusText) {
+    statusText.innerHTML = active
+      ? `<i class="bi bi-upc-scan"></i> ${escapeHTML(label)}`
+      : `<i class="bi bi-check2-circle text-success"></i> اكتمل المسح والتحليل`;
+  }
+}
+
+function validateAndStoreFile(file) {
+  if (!file) return false;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!ALLOWED_UPLOAD_EXTS.includes(ext)) {
+    toast('الصيغ المدعومة: PDF وPNG وJPG وWEBP وTXT وDOC/DOCX');
+    return false;
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    toast('الحد الأقصى لحجم الملف 12MB');
+    return false;
+  }
+
+  selectedFile = file;
+  const info = $('#fileInfo');
+  if (info) {
+    info.classList.remove('d-none');
+    info.innerHTML = `<i class="bi bi-paperclip"></i> ${escapeHTML(file.name)} — ${(file.size / 1024 / 1024).toFixed(2)} MB <button type="button" id="removeFile" class="btn btn-sm p-0 ms-2"><i class="bi bi-x-circle"></i> إزالة</button>`;
+    $('#removeFile', info)?.addEventListener('click', e => {
+      e.stopPropagation();
+      selectedFile = null;
+      if ($('#contractFile')) $('#contractFile').value = '';
+      info.classList.add('d-none');
+      updateContractScannerPreview(null, $('#contractText')?.value || '');
+    });
+  }
+  updateContractScannerPreview(file, $('#contractText')?.value || '');
+  return true;
+}
+
 $('#browseFile')?.addEventListener('click', e => {
   e.stopPropagation();
   $('#contractFile')?.click();
@@ -1652,166 +1877,29 @@ $('#uploadZone')?.addEventListener('drop', e => {
   e.preventDefault();
   $('#uploadZone')?.classList.remove('dragging');
   const file = e.dataTransfer.files?.[0];
-  if (file) acceptFile(file);
+  if (file) validateAndStoreFile(file);
 });
 $('#contractFile')?.addEventListener('change', e => {
   const file = e.target.files?.[0];
-  if (file) acceptFile(file);
+  if (file) validateAndStoreFile(file);
+});
+$('#contractText')?.addEventListener('input', e => {
+  if (!selectedFile) {
+    updateContractScannerPreview(null, e.target.value || '');
+  }
 });
 
-function acceptFile(file) {
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  if (!['pdf', 'png', 'jpg', 'jpeg', 'webp', 'txt'].includes(ext)) {
-    toast('الصيغ المدعومة: PDF وPNG وJPG وWEBP وTXT');
-    return;
-  }
-  if (file.size > 12 * 1024 * 1024) {
-    toast('الحد الأقصى لحجم الملف 12MB');
-    return;
-  }
-  selectedFile = file;
-  const info = $('#fileInfo');
-  if (!info) return;
-  info.classList.remove('d-none');
-  info.innerHTML = `<i class="bi bi-paperclip"></i> ${escapeHTML(file.name)} — ${(file.size / 1024 / 1024).toFixed(2)} MB <button type="button" id="removeFile" class="btn btn-sm p-0 ms-2"><i class="bi bi-x-circle"></i> إزالة</button>`;
-  $('#removeFile', info)?.addEventListener('click', e => {
-    e.stopPropagation();
-    selectedFile = null;
-    if ($('#contractFile')) $('#contractFile').value = '';
-    info.classList.add('d-none');
-  });
-}
-
-function mountOverviewQuickAnalyze() {
-  const overviewPage = $('#page-overview');
-  if (!overviewPage) return;
-
-  let box = $('#overviewQuickAnalyzeBox');
-  if (currentRole === 'admin') {
-    box?.remove();
-    return;
-  }
-
-  if (!box) {
-    box = document.createElement('section');
-    box.id = 'overviewQuickAnalyzeBox';
-    box.className = 'quick-analyze-card';
-    box.innerHTML = `
-      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <div>
-          <h5 class="mb-1"><i class="bi bi-file-earmark-medical"></i> تحليل عقد جديد</h5>
-          <p class="tiny mb-0">أدخل بيانات العقد ونصه مباشرة في الرئيسية لبدء التحليل.</p>
-        </div>
-      </div>
-      <div class="row g-3">
-        <div class="col-md-4">
-          <label class="form-label" for="homeQuickCountry">الدولة</label>
-          <select id="homeQuickCountry" class="form-select">
-            <option value="السعودية">السعودية</option>
-            <option value="البحرين">البحرين</option>
-            <option value="الإمارات">الإمارات</option>
-            <option value="الكويت">الكويت</option>
-            <option value="عُمان">عُمان</option>
-            <option value="قطر">قطر</option>
-          </select>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="homeQuickType">نوع العقد</label>
-          <select id="homeQuickType" class="form-select">
-            <option value="عقد عمل">عقد عمل</option>
-            <option value="عقد إيجار">عقد إيجار</option>
-            <option value="عقد خدمات">عقد خدمات</option>
-            <option value="اتفاقية شراكة">اتفاقية شراكة</option>
-            <option value="عقد بيع وشراء">عقد بيع وشراء</option>
-          </select>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="homeQuickName">اسم العقد (اختياري)</label>
-          <input type="text" id="homeQuickName" class="form-control" placeholder="مثال: عقد إيجار شقة">
-        </div>
-        <div class="col-12">
-          <label class="form-label" for="homeQuickText">نص العقد</label>
-          <textarea id="homeQuickText" rows="3" class="form-control" placeholder="الصق نص العقد هنا ثم اضغط بدء التحليل..."></textarea>
-        </div>
-        <div class="col-12 d-flex justify-content-end">
-          <button type="button" id="startAnalyzeFromHomeBtn" class="btn btn-primary">
-            <i class="bi bi-cpu"></i> بدء تحليل العقد
-          </button>
-        </div>
-      </div>
-    `;
-
-    const recentCard = overviewPage.querySelector('.content-card');
-    if (recentCard) {
-      overviewPage.insertBefore(box, recentCard);
-    } else {
-      overviewPage.appendChild(box);
-    }
-
-    $('#startAnalyzeFromHomeBtn', box)?.addEventListener('click', async () => {
-      if (!currentUser) {
-        toast('سجّل الدخول أولاً');
-        return;
-      }
-
-      const qCountry = $('#homeQuickCountry', box)?.value || 'السعودية';
-      const qType = $('#homeQuickType', box)?.value || 'عقد عمل';
-      const qName = ($('#homeQuickName', box)?.value || '').trim() || `${qType} جديد`;
-      const qText = ($('#homeQuickText', box)?.value || '').trim();
-
-      if (!qText) {
-        toast('الصق نص العقد أولاً');
-        return;
-      }
-
-      const submitBtn = $('#startAnalyzeFromHomeBtn', box);
-      setBusy(submitBtn, true, 'جارٍ تحليل العقد...');
-      try {
-        const result = await analyzeContract({
-          country: qCountry,
-          type: qType,
-          name: qName,
-          text: qText,
-          file: null
-        });
-        const report = result?.report || result || {};
-        pendingDraftContract = {
-          name: qName,
-          country: qCountry,
-          type: qType,
-          startDate: '',
-          endDate: '',
-          fileName: '',
-          report
-        };
-
-        renderAnalysis(result, qName, qCountry, qType, null, {}, {
-          saved: false,
-          startDate: '',
-          endDate: '',
-          alertEnabled: false
-        });
-        toast('اكتمل التحليل — اختر حفظ العقد أو عدم حفظه');
-      } catch (err) {
-        console.error(err);
-        toast('تعذر التحليل: ' + err.message);
-      } finally {
-        setBusy(submitBtn, false);
-      }
-    });
-  }
-}
-
 function getAnalysisResultContainer() {
+  const analyzePage = $('#page-analyze');
+  if (!analyzePage) return null;
   let card = $('#analysisResult');
-  if (!card && currentPage === 'overview') {
-    const quickBox = $('#overviewQuickAnalyzeBox');
-    if (quickBox) {
-      card = document.createElement('div');
-      card.id = 'analysisResult';
-      card.className = 'content-card result-card d-none';
-      quickBox.insertAdjacentElement('afterend', card);
-    }
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'analysisResult';
+    card.className = 'content-card result-card d-none';
+    analyzePage.appendChild(card);
+  } else if (!analyzePage.contains(card)) {
+    analyzePage.appendChild(card);
   }
   return card;
 }
@@ -1820,9 +1908,10 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
   const card = getAnalysisResultContainer();
   if (!card) return;
   const report = result?.report || result || {};
-  const risk = report.riskPercent ?? report.risk_percent ?? null;
-  const level = formatFieldText(report.riskLevel ?? report.risk_level, 'غير محدد');
-  const suitability = report.suitabilityPercent ?? report.suitability_percent ?? null;
+  const riskPercentNum = parsePercentValue(report.riskPercent ?? report.risk_percent, 45);
+  const level = resolveRiskLevelLabel(report.riskLevel ?? report.risk_level, riskPercentNum);
+  const suitabilityPercentNum = parsePercentValue(report.suitabilityPercent ?? report.suitability_percent, 75);
+
   const summary = formatFieldText(report.summary ?? report.SUMMARY, 'لم يُرجع النموذج ملخصاً.');
   const obligations = formatFieldText(report.obligations ?? report.OBLIGATIONS);
   const dates = formatFieldText(report.dates ?? report.DATES);
@@ -1836,6 +1925,13 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
   const endDateVal = meta.endDate ?? $('#contractEndDate')?.value ?? '';
   const alertEnabledVal = Boolean(meta.alertEnabled);
 
+  const normalizedReport = {
+    ...report,
+    riskPercent: riskPercentNum,
+    riskLevel: level,
+    suitabilityPercent: suitabilityPercentNum
+  };
+
   activeAnalysisContext = {
     contractId,
     name,
@@ -1844,13 +1940,13 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
     startDate: startDateVal,
     endDate: endDateVal,
     alertEnabled: alertEnabledVal,
-    report,
+    report: normalizedReport,
     answers: { ...savedAnswers }
   };
 
   const plainText = [
     `العقد: ${name} (${country} - ${type})`,
-    `مؤشر المخاطر: ${formatRiskMetric(risk)} | التصنيف: ${level}`,
+    `مؤشر المخاطر: ${riskPercentNum}% | التصنيف: ${level} | اكتمال المعلومات: ${suitabilityPercentNum}%`,
     `الملخص: ${summary}`,
     `الحقوق والالتزامات: ${obligations}`,
     `التواريخ: ${dates}`,
@@ -1902,7 +1998,10 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
     <div class="stats-grid mt-3 mb-3">
       <article class="stat-card">
         <div class="stat-top"><span>مؤشر المخاطر</span><div class="stat-icon amber"><i class="bi bi-speedometer2"></i></div></div>
-        <strong>${escapeHTML(formatRiskMetric(risk))}</strong>
+        <strong>${escapeHTML(formatRiskMetric(riskPercentNum))}</strong>
+        <div class="progress mt-2" style="height:7px;">
+          <div class="progress-bar ${level === 'مرتفع' ? 'bg-danger' : level === 'متوسط' ? 'bg-warning' : 'bg-success'}" style="width:${riskPercentNum}%"></div>
+        </div>
       </article>
       <article class="stat-card">
         <div class="stat-top"><span>التصنيف</span><div class="stat-icon purple"><i class="bi bi-shield-exclamation"></i></div></div>
@@ -1910,7 +2009,10 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
       </article>
       <article class="stat-card">
         <div class="stat-top"><span>اكتمال المعلومات</span><div class="stat-icon teal"><i class="bi bi-check2-circle"></i></div></div>
-        <strong>${escapeHTML(formatRiskMetric(suitability))}</strong>
+        <strong>${escapeHTML(formatRiskMetric(suitabilityPercentNum))}</strong>
+        <div class="progress mt-2" style="height:7px;">
+          <div class="progress-bar bg-info" style="width:${suitabilityPercentNum}%"></div>
+        </div>
       </article>
     </div>
 
@@ -1986,6 +2088,8 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
     </div>
   `;
 
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
   $('#toggleAlertInResultBtn', card)?.addEventListener('click', async () => {
     const endInputVal = ($('#resultEndDate', card)?.value || '').trim();
     if (!endInputVal) {
@@ -2030,7 +2134,7 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
         ownerEmail: currentUser.email,
         status: 'مكتمل',
         riskLevel: level,
-        riskPercent: risk,
+        riskPercent: riskPercentNum,
         needsReview: level === 'مرتفع',
         report: activeAnalysisContext.report,
         questionAnswers: activeAnalysisContext.answers
@@ -2141,14 +2245,14 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
       }
 
       const updatedReport = data.report || activeAnalysisContext.report;
-      const newRiskLevel = formatFieldText(updatedReport.riskLevel ?? updatedReport.risk_level, 'غير محدد');
-      const newRiskPercent = updatedReport.riskPercent ?? updatedReport.risk_percent ?? null;
+      const newPct = parsePercentValue(updatedReport.riskPercent ?? updatedReport.risk_percent, riskPercentNum);
+      const newRiskLevel = resolveRiskLevelLabel(updatedReport.riskLevel ?? updatedReport.risk_level, newPct);
 
       if (activeAnalysisContext.contractId) {
         await fsUpdateDoc(doc(db, 'contracts', activeAnalysisContext.contractId), {
-          report: updatedReport,
+          report: { ...updatedReport, riskPercent: newPct, riskLevel: newRiskLevel },
           riskLevel: newRiskLevel,
-          riskPercent: newRiskPercent,
+          riskPercent: newPct,
           needsReview: newRiskLevel === 'مرتفع',
           questionAnswers: activeAnalysisContext.answers
         });
@@ -2156,7 +2260,7 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
       }
 
       renderAnalysis(
-        { report: updatedReport },
+        { report: { ...updatedReport, riskPercent: newPct, riskLevel: newRiskLevel } },
         activeAnalysisContext.name,
         activeAnalysisContext.country,
         activeAnalysisContext.type,
@@ -2197,7 +2301,7 @@ $('#analysisForm')?.addEventListener('submit', async event => {
     return;
   }
   if (!text && !selectedFile) {
-    toast('الصق نص العقد أو اختر ملفاً');
+    toast('الصق نص العقد أو اختر ملفاً أو صورة');
     return;
   }
   if (!$('#privacyCheck')?.checked) {
@@ -2207,7 +2311,8 @@ $('#analysisForm')?.addEventListener('submit', async event => {
 
   const name = ($('#contractName')?.value.trim() || '') || selectedFile?.name || `${type} جديد`;
   const button = $('#analyzeBtn');
-  setBusy(button, true, 'جارٍ تحليل العقد...');
+  setBusy(button, true, 'جارٍ مسح وتحليل العقد...');
+  setScannerActiveState(true, 'جارٍ مسح العقد واستخراج التحليل...');
 
   try {
     const result = await analyzeContract({ country, type, name, text, file: selectedFile });
@@ -2228,11 +2333,12 @@ $('#analysisForm')?.addEventListener('submit', async event => {
       endDate,
       alertEnabled: false
     });
-    toast('اكتمل التحليل — اختر حفظ العقد أو عدم حفظه');
+    toast('اكتمل المسح والتحليل — اختر حفظ العقد أو عدم حفظه');
   } catch (e) {
     console.error(e);
     toast('تعذر التحليل: ' + e.message);
   } finally {
+    setScannerActiveState(false);
     setBusy(button, false);
   }
 });
@@ -2372,6 +2478,7 @@ $$('[data-law-country]').forEach(btn => {
 
 syncAnalyzeNavVisibility();
 updateBackButtonsState();
-mountOverviewQuickAnalyze();
+renderStats();
+getContractScannerBox();
 renderLawViewer();
 beginAdvisor();

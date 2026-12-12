@@ -1,13 +1,18 @@
 import { apiFetch } from './firebase.js';
 
 export async function analyzeContract({ country, type, name, text, file }) {
+  const cleanCountry = String(country || '').trim();
+  const cleanType = String(type || '').trim();
+  const cleanName = String(name || '').trim() || file?.name || `${cleanType || 'عقد'} جديد`;
+  const cleanText = String(text || '').trim();
+
   if (file) {
     const formData = new FormData();
-    formData.append('country', country);
-    formData.append('type', type);
-    formData.append('name', name);
-    formData.append('text', text || '');
-    formData.append('file', file);
+    formData.append('country', cleanCountry);
+    formData.append('type', cleanType);
+    formData.append('name', cleanName);
+    formData.append('text', cleanText);
+    formData.append('file', file, file.name);
     return apiFetch('/api/analyze-contract', {
       method: 'POST',
       body: formData
@@ -17,7 +22,12 @@ export async function analyzeContract({ country, type, name, text, file }) {
   return apiFetch('/api/analyze-contract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ country, type, name, text })
+    body: JSON.stringify({
+      country: cleanCountry,
+      type: cleanType,
+      name: cleanName,
+      text: cleanText
+    })
   });
 }
 

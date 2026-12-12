@@ -23,6 +23,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// ضع هنا رابط الباكند السحابي إذا كان مرفوعاً، مثلاً: 'https://your-backend.onrender.com'
+const DEFAULT_BACKEND_URL = '';
+
 function resolveApiBaseUrl() {
   if (typeof window !== 'undefined' && window.SANAD_API_BASE_URL) {
     return String(window.SANAD_API_BASE_URL).trim().replace(/\/+$/, '');
@@ -35,8 +38,12 @@ function resolveApiBaseUrl() {
   } catch {
     // تجاهل أخطاء التخزين المحلي
   }
-  const host = (typeof window !== 'undefined' && window.location?.hostname) || 'localhost';
-  return `http://${host}:3000`;
+  if (DEFAULT_BACKEND_URL && DEFAULT_BACKEND_URL.trim()) {
+    return DEFAULT_BACKEND_URL.trim().replace(/\/+$/, '');
+  }
+  const host = (typeof window !== 'undefined' && window.location?.hostname) || '127.0.0.1';
+  const protocol = (typeof window !== 'undefined' && window.location?.protocol === 'https:') ? 'https:' : 'http:';
+  return `${protocol}//${host}:3000`;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
@@ -66,10 +73,22 @@ export async function apiFetch(path, options = {}) {
   const headers = sanitizeHeaders(options.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers
-  });
+  if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
+    headers.delete('Content-Type');
+  }
+
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const targetUrl = `${API_BASE_URL}${normalizedPath}`;
+
+  let response;
+  try {
+    response = await fetch(targetUrl, {
+      ...options,
+      headers
+    });
+  } catch (err) {
+    throw new Error(`تعذر الاتصال بالخادم (${targetUrl}). تأكد من تشغيل الخادم أو صحة الرابط.`);
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

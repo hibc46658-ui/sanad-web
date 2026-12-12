@@ -226,7 +226,7 @@ body {
   border-top: 1px dashed var(--line);
 }
 
-.app-shell { display: flex; min-height: 100vh; }
+.app-shell { display: flex; min-height: 100vh; position: relative; }
 .sidebar {
   width: 268px;
   flex-shrink: 0;
@@ -238,11 +238,13 @@ body {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
+  transition: width .24s ease, transform .25s ease, right .25s ease;
 }
 .side-brand { display: flex; align-items: center; gap: 10px; padding: 4px 6px 14px; }
 .side-brand b { display: block; font-size: 1.05rem; }
 .side-brand small { display: block; color: var(--muted); font-size: .75rem; }
-.mobile-close { display: none; margin-right: auto; border: 0; background: transparent; color: var(--ink); font-size: 1.2rem; }
+.mobile-close { display: none; margin-right: auto; border: 0; background: transparent; color: var(--ink); font-size: 1.2rem; cursor: pointer; }
 
 .user-mini {
   display: flex;
@@ -397,18 +399,25 @@ body {
 }
 .mobile-menu { display: grid; }
 
-/* إظهار زر الثلاث خطوط على كل المقاسات وتوسيع الصفحة عند إغلاق القائمة */
 .topbar .mobile-menu,
 .topbar #menuBtn {
   display: grid;
 }
 
-.app-shell.sidebar-collapsed .sidebar {
-  display: none;
-}
+@media (min-width: 992px) {
+  .app-shell.sidebar-collapsed .sidebar {
+    width: 0;
+    min-width: 0;
+    padding-inline: 0;
+    border-left-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
 
-.app-shell.sidebar-collapsed .page-wrap {
-  max-width: 100%;
+  .app-shell.sidebar-collapsed .page-wrap {
+    max-width: 100%;
+  }
 }
 
 .page-wrap {
@@ -421,7 +430,6 @@ body {
 .page { display: none; min-width: 0; }
 .page.active { display: block; }
 
-/* بطاقة تحليل العقد السريعة داخل الرئيسية ومنع قص الأطراف */
 .quick-analyze-card {
   margin-top: 20px;
   border: 1px solid var(--line);
@@ -487,7 +495,6 @@ body {
 .card-heading h5, .page-heading h2 { font-weight: 800; margin: 0; display: flex; align-items: center; gap: 8px; }
 .card-heading p, .page-heading p { color: var(--muted); margin: 4px 0 0; font-size: .9rem; }
 
-/* تنسيق الجداول وتناسقها مع الوضعين الفاتح والداكن */
 .table {
   --bs-table-bg: transparent;
   --bs-table-color: var(--ink);
@@ -681,7 +688,7 @@ body.dark .table tbody tr:hover td {
   margin-top: 14px;
   border: 2px dashed var(--line);
   border-radius: 16px;
-  padding: 24px 16px;
+  padding: 20px 16px;
   text-align: center;
   background: var(--surface-2);
   cursor: pointer;
@@ -874,10 +881,183 @@ body.dark .icon-btn:hover {
   .auth-shell { grid-template-columns: 1fr; }
   .auth-visual { display: none; }
   .mobile-brand { display: flex; }
-  .sidebar { position: fixed; right: -280px; z-index: 50; transition: .25s ease; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    right: -285px;
+    width: 275px;
+    height: 100vh;
+    z-index: 50;
+    transition: right .25s ease;
+  }
   .sidebar.open { right: 0; }
   .mobile-close, .mobile-menu { display: grid; }
   .advisor-layout, .analyze-layout { grid-template-columns: 1fr; }
   .page-wrap { padding: 16px; }
   .quick-analyze-card { padding: 16px; }
+}
+
+/* تنسيق البطاقة الرابعة (تحليل عقد) في الرئيسية */
+#overviewAnalyzeStatCard.clickable-stat {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 132px;
+  border-radius: 16px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#overviewAnalyzeStatCard.clickable-stat:hover {
+  transform: translateY(-3px);
+  border-color: rgba(59, 130, 246, 0.55);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
+}
+
+#overviewAnalyzeStatCard.clickable-stat:active {
+  transform: translateY(-1px);
+}
+
+#overviewAnalyzeStatCard .analyze-card-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 8px;
+}
+
+#overviewAnalyzeStatCard .analyze-cta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+body:not(.dark) #overviewAnalyzeStatCard .analyze-cta-badge {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.22);
+}
+
+#overviewAnalyzeStatCard .analyze-plus-circle {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  color: #fff;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28);
+}
+
+#overviewAnalyzeStatCard small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.88;
+}
+
+/* معاينة الماسح الضوئي للعقد أو الصورة فوق "ماذا يشمل التقرير؟" على اليسار */
+.analyze-aside .contract-scanner-box,
+#page-analyze .contract-scanner-box {
+  margin-top: 0;
+  margin-bottom: 16px;
+  width: 100%;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.55);
+  padding: 12px;
+  position: relative;
+  overflow: hidden;
+}
+
+.contract-scanner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.contract-scanner-viewport {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  min-height: 150px;
+  max-height: 250px;
+  background: rgba(2, 6, 23, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contract-scanner-viewport img {
+  width: 100%;
+  max-height: 250px;
+  object-fit: contain;
+  display: block;
+}
+
+.contract-scanner-doc-card {
+  width: 100%;
+  padding: 16px;
+  text-align: right;
+  font-size: 0.85rem;
+}
+
+.contract-scanner-placeholder {
+  padding: 20px 14px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.contract-scanner-placeholder i {
+  font-size: 1.6rem;
+  color: #38bdf8;
+}
+
+.scanner-laser-line {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #2563eb, #38bdf8, transparent);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.95);
+  z-index: 3;
+  animation: scanSweep 1.8s ease-in-out infinite;
+}
+
+.contract-scanner-box.scanning .scanner-laser-line {
+  display: block;
+}
+
+.contract-scanner-box.scanning .contract-scanner-viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.14), rgba(37, 99, 235, 0.04));
+  pointer-events: none;
+}
+
+@keyframes scanSweep {
+  0% { top: 0%; }
+  50% { top: 96%; }
+  100% { top: 0%; }
 }
