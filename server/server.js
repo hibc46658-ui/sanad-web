@@ -4,7 +4,6 @@ import cors from 'cors';
 import multer from 'multer';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { PDFParse } from 'pdf-parse';
 import admin from 'firebase-admin';
 
 const require = createRequire(import.meta.url);
@@ -18,10 +17,18 @@ const GROQ_MODEL = String(
 const GROQ_VISION_MODEL = String(
   process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
 ).trim();
-const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 550), 200), 1200);
-const MAX_CONTRACT_TEXT_CHARS = Math.min(
-  Math.max(Number(process.env.MAX_CONTRACT_TEXT_CHARS || 3500), 1000),
-  8000
+const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 380), 200), 900);
+const CHUNK_SIZE_CHARS = Math.min(
+  Math.max(Number(process.env.CHUNK_SIZE_CHARS || 1800), 900),
+  3200
+);
+const MAX_TOTAL_CONTRACT_CHARS = Math.min(
+  Math.max(Number(process.env.MAX_TOTAL_CONTRACT_CHARS || 24000), 3000),
+  50000
+);
+const MAX_CHUNKS_PER_REQUEST = Math.min(
+  Math.max(Number(process.env.MAX_CHUNKS_PER_REQUEST || 8), 2),
+  15
 );
 const SERVICE_ACCOUNT_PATH =
   process.env.FIREBASE_SERVICE_ACCOUNT_PATH ||
@@ -33,11 +40,23 @@ if (!GROQ_API_KEY) {
   process.exit(1);
 }
 
+if (!fs.existsSync(SERVICE_ACCOUNT_PATH)) {
+  console.error(`Missing Firebase service account file at: ${SERVICE_ACCOUNT_PATH}`);
+  process.exit(1);
+}
+
 const serviceAccount = require(SERVICE_ACCOUNT_PATH);
 if (!admin.apps.length) {
   admin.initializeApp({
     credential: admin.credential.cert(serviceAccount)
   });
+}
+
+let pdfParseModule = null;
+try {
+  pdfParseModule = require('pdf-parse');
+} catch (err) {
+  console.warn('pdf-parse load warning:', err?.message || err);
 }
 
 const allowedOrigins = (
@@ -86,16 +105,6 @@ function getCountryLegalContext(country, type) {
   return `${countryLine} ركّز على ${t || 'العقد'} في ${c || 'الدولة المحددة'}.`;
 }
 
-function clipTextWithNotice(rawText, maxChars) {
-  const cleaned = String(rawText || '').trim();
-  if (!cleaned) return { text: '', truncated: false };
-  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false };
-  return {
-    text: `${cleaned.slice(0, maxChars)}\n\n[ملاحظة: تم اقتطاع بقية النص لتقليل استهلاك حد الرموز في الدقيقة]`,
-    truncated: true
-  };
-}
-
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -104,7 +113,40 @@ function extractRetrySeconds(message) {
   const match = String(message || '').match(/try again in\s+([\d.]+)s/i);
   if (!match) return 0;
   const sec = Number(match[1]);
-  return Number.isFinite(sec) ? Math.min(Math.max(sec, 1), 8) : 0;
+  return Number.isFinite(sec) ? Math.min(Math.max(sec, 1), 9) : 0;
+}
+
+function splitContractIntoChunks(rawText, chunkSize = CHUNK_SIZE_CHARS, maxChunks = MAX_CHUNKS_PER_REQUEST) {
+  const normalized = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (!normalized) return { chunks: [], truncatedByLimit: false };
+
+  const bounded = normalized.slice(0, MAX_TOTAL_CONTRACT_CHARS);
+  const chunks = [];
+  let cursor = 0;
+
+  while (cursor < bounded.length && chunks.length < maxChunks) {
+    let end = Math.min(cursor + chunkSize, bounded.length);
+    if (end < bounded.length) {
+      const slice = bounded.slice(cursor, end);
+      const lastPara = slice.lastIndexOf('\n\n');
+      const lastLine = slice.lastIndexOf('\n');
+      const lastSentence = Math.max(slice.lastIndexOf('۔'), slice.lastIndexOf('.'), slice.lastIndexOf('؛'));
+      const cutAt = Math.max(lastPara, lastLine, lastSentence);
+      if (cutAt > Math.floor(chunkSize * 0.45)) {
+        end = cursor + cutAt + 1;
+      }
+    }
+    const part = bounded.slice(cursor, end).trim();
+    if (part) chunks.push(part);
+    cursor = end;
+  }
+
+  const truncatedByLimit = cursor < normalized.length;
+  return { chunks, truncatedByLimit };
 }
 
 async function requireAuth(req, res, next) {
@@ -125,7 +167,7 @@ async function requireAuth(req, res, next) {
 async function callGroq({
   model,
   messages,
-  temperature = 0.25,
+  temperature = 0.05,
   responseFormat,
   maxTokens = GROQ_MAX_TOKENS
 }) {
@@ -137,7 +179,7 @@ async function callGroq({
   };
   if (responseFormat) payload.response_format = responseFormat;
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -154,18 +196,16 @@ async function callGroq({
 
     const errMsg = data.error?.message || `Groq API error (${response.status})`;
     const isRateLimit = response.status === 429 || /rate limit|tokens per minute|tpm/i.test(errMsg);
-    const retrySec = extractRetrySeconds(errMsg);
+    const retrySec = extractRetrySeconds(errMsg) || (attempt === 0 ? 4 : 7);
 
-    if (isRateLimit && attempt === 0 && retrySec > 0 && retrySec <= 6) {
-      await sleep(Math.ceil(retrySec * 1000) + 250);
+    if (isRateLimit && attempt < 2) {
+      await sleep(Math.min(Math.ceil(retrySec * 1000) + 500, 9500));
       continue;
     }
 
     if (isRateLimit) {
       throw new Error(
-        retrySec > 0
-          ? `تم الوصول للحد المؤقت لرموز النموذج في الدقيقة. أعد المحاولة بعد ${retrySec} ثوانٍ أو قلّل طول النص.`
-          : 'تم الوصول للحد المؤقت لرموز النموذج في الدقيقة. انتظر بضع ثوانٍ ثم أعد المحاولة.'
+        'الحد المؤقت لرموز النموذج ممتلئ حالياً بسبب كثرة الطلبات خلال دقيقة. انتظر بضع ثوانٍ ثم أعد المحاولة.'
       );
     }
 
@@ -195,65 +235,205 @@ function safeJsonParse(raw) {
   }
 }
 
-function normalizeScore(val, fallback) {
-  const num = Number(String(val ?? '').replace('%', '').trim());
-  if (Number.isFinite(num) && num >= 0 && num <= 100) {
-    return Math.max(5, Math.min(95, Math.round(num)));
+function stringifyField(val, fallback = '') {
+  if (val === null || val === undefined) return fallback;
+  if (Array.isArray(val)) {
+    const items = val
+      .map(x => (typeof x === 'object' ? JSON.stringify(x) : String(x)))
+      .map(s => s.trim())
+      .filter(Boolean);
+    return items.join('\n• ');
   }
-  return fallback;
+  if (typeof val === 'object') {
+    return Object.entries(val)
+      .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+      .join('\n')
+      .trim();
+  }
+  return String(val).trim();
 }
 
-function normalizeLevel(rawLevel, score) {
+function normalizeLevel(rawLevel, fallbackScore = 45) {
   const s = String(rawLevel || '').trim();
-  if (s === 'مرتفع' || s.toLowerCase() === 'high') return 'مرتفع';
-  if (s === 'متوسط' || s.toLowerCase() === 'medium') return 'متوسط';
-  if (s === 'منخفض' || s.toLowerCase() === 'low') return 'منخفض';
-  if (score >= 65) return 'مرتفع';
-  if (score >= 35) return 'متوسط';
+  if (s.includes('مرتفع') || s.toLowerCase().includes('high')) return 'مرتفع';
+  if (s.includes('متوسط') || s.toLowerCase().includes('medium')) return 'متوسط';
+  if (s.includes('منخفض') || s.toLowerCase().includes('low')) return 'منخفض';
+  if (fallbackScore >= 65) return 'مرتفع';
+  if (fallbackScore >= 35) return 'متوسط';
   return 'منخفض';
 }
 
-function normalizeReport(parsed, fallbackText, fallbackObj = {}) {
-  if (parsed && typeof parsed === 'object') {
-    const riskScore = normalizeScore(
-      parsed.riskPercent ?? parsed.risk_percent,
-      normalizeScore(fallbackObj.riskPercent, 45)
-    );
-    const riskLevel = normalizeLevel(
-      parsed.riskLevel ?? parsed.risk_level ?? fallbackObj.riskLevel,
-      riskScore
-    );
-    const suitabilityScore = normalizeScore(
-      parsed.suitabilityPercent ?? parsed.suitability_percent,
-      normalizeScore(fallbackObj.suitabilityPercent, 75)
-    );
+function computeDeterministicRisk(parsed, fallbackObj = {}, sourceText = '') {
+  const rawLevel = parsed?.riskLevel ?? parsed?.risk_level ?? fallbackObj?.riskLevel;
+  const rawScore = Number(String(parsed?.riskPercent ?? parsed?.risk_percent ?? '').replace('%', '').trim());
+  const baseLevel = normalizeLevel(
+    rawLevel,
+    Number.isFinite(rawScore) && rawScore >= 0 && rawScore <= 100 ? rawScore : 45
+  );
 
+  const stableText = String(sourceText || '').slice(0, 6000);
+  const highRiskKeywords = /(جزائي|غرامة|تعويض|فسخ|إنهاء تعسفي|تنازل|غير محدد|مبهم|مخالفة نظام|مسؤولية غير محدودة|شرط مجحف|عدم منافسة|إخلاء مسؤولية)/i;
+  const hasSevereClauses = highRiskKeywords.test(stableText);
+
+  let riskPercent = 45;
+  if (baseLevel === 'مرتفع') {
+    riskPercent = hasSevereClauses ? 75 : 68;
+  } else if (baseLevel === 'متوسط') {
+    riskPercent = hasSevereClauses ? 55 : 45;
+  } else {
+    riskPercent = hasSevereClauses ? 30 : 15;
+  }
+
+  const finalLevel = riskPercent >= 65 ? 'مرتفع' : riskPercent >= 35 ? 'متوسط' : 'منخفض';
+
+  const summary = stringifyField(parsed?.summary ?? fallbackObj?.summary, '');
+  const obligations = stringifyField(parsed?.obligations ?? fallbackObj?.obligations, '');
+  const dates = stringifyField(parsed?.dates ?? fallbackObj?.dates, '');
+  const risksText = stringifyField(parsed?.risks ?? fallbackObj?.risks, '');
+  const questions = Array.isArray(parsed?.questions)
+    ? parsed.questions
+    : (Array.isArray(fallbackObj?.questions) ? fallbackObj.questions : []);
+
+  let completeness = 45;
+  if (summary.length > 30) completeness += 15;
+  if (obligations.length > 25) completeness += 15;
+  if (dates.length > 8 && !/غير محدد/i.test(dates)) completeness += 10;
+  if (risksText.length > 20) completeness += 10;
+  if (questions.length >= 2) completeness += 5;
+
+  const suitabilityPercent = Math.max(35, Math.min(95, completeness));
+
+  return {
+    riskPercent,
+    riskLevel: finalLevel,
+    suitabilityPercent
+  };
+}
+
+function normalizeReport(parsed, fallbackText, fallbackObj = {}, sourceText = '') {
+  const computed = computeDeterministicRisk(parsed || {}, fallbackObj || {}, sourceText);
+
+  if (parsed && typeof parsed === 'object') {
     return {
-      riskPercent: riskScore,
-      riskLevel,
-      suitabilityPercent: suitabilityScore,
-      summary: parsed.summary || fallbackText || fallbackObj.summary || 'ملخص استرشادي للعقد.',
-      obligations: parsed.obligations || fallbackObj.obligations || 'راجع الالتزامات في الملخص.',
-      dates: parsed.dates || fallbackObj.dates || 'غير محدد في الرد المهيكل.',
-      risks: parsed.risks || fallbackObj.risks || 'يُنصح بمراجعة البنود الحساسة مع مختص.',
-      questions: Array.isArray(parsed.questions) ? parsed.questions : fallbackObj.questions || []
+      riskPercent: computed.riskPercent,
+      riskLevel: computed.riskLevel,
+      suitabilityPercent: computed.suitabilityPercent,
+      summary: stringifyField(parsed.summary) || fallbackText || stringifyField(fallbackObj.summary) || 'ملخص استرشادي للعقد.',
+      obligations: stringifyField(parsed.obligations) || stringifyField(fallbackObj.obligations) || 'راجع الالتزامات في الملخص.',
+      dates: stringifyField(parsed.dates) || stringifyField(fallbackObj.dates) || 'غير محدد في العقد.',
+      risks: stringifyField(parsed.risks) || stringifyField(fallbackObj.risks) || 'يُنصح بمراجعة البنود الحساسة مع مختص.',
+      questions: Array.isArray(parsed.questions)
+        ? parsed.questions.map(q => stringifyField(q)).filter(Boolean)
+        : (Array.isArray(fallbackObj.questions) ? fallbackObj.questions : [])
     };
   }
 
-  const riskScore = normalizeScore(fallbackObj.riskPercent, 45);
-  const riskLevel = normalizeLevel(fallbackObj.riskLevel, riskScore);
-  const suitabilityScore = normalizeScore(fallbackObj.suitabilityPercent, 75);
-
   return {
-    riskPercent: riskScore,
-    riskLevel,
-    suitabilityPercent: suitabilityScore,
+    riskPercent: computed.riskPercent,
+    riskLevel: computed.riskLevel,
+    suitabilityPercent: computed.suitabilityPercent,
     summary: String(fallbackText || '').trim() || 'تعذر استخراج ملخص مهيكل؛ راجع النص مع مختص.',
-    obligations: fallbackObj.obligations || 'راجع التفاصيل الواردة في الملخص.',
-    dates: fallbackObj.dates || 'غير محدد.',
-    risks: fallbackObj.risks || 'مراجعة استرشادية أولية وليست استشارة قانونية ملزمة.',
-    questions: fallbackObj.questions || []
+    obligations: stringifyField(fallbackObj.obligations) || 'راجع التفاصيل الواردة في الملخص.',
+    dates: stringifyField(fallbackObj.dates) || 'غير محدد.',
+    risks: stringifyField(fallbackObj.risks) || 'مراجعة استرشادية أولية وليست استشارة قانونية ملزمة.',
+    questions: Array.isArray(fallbackObj.questions) ? fallbackObj.questions : []
   };
+}
+
+function mergeChunkReports(chunkReports, fullSourceText, country, type, name) {
+  const levelRank = { 'منخفض': 1, 'متوسط': 2, 'مرتفع': 3 };
+  let highestLevel = 'منخفض';
+
+  const summaries = [];
+  const obligations = [];
+  const dates = [];
+  const risks = [];
+  const questionsSet = new Set();
+
+  chunkReports.forEach((rep, idx) => {
+    const lvl = normalizeLevel(rep.riskLevel, rep.riskPercent);
+    if ((levelRank[lvl] || 1) > (levelRank[highestLevel] || 1)) {
+      highestLevel = lvl;
+    }
+
+    const prefix = chunkReports.length > 1 ? `[جزء ${idx + 1}] ` : '';
+    if (rep.summary && rep.summary !== 'ملخص استرشادي للعقد.') {
+      summaries.push(`${prefix}${rep.summary}`.slice(0, 450));
+    }
+    if (rep.obligations && rep.obligations !== 'راجع الالتزامات في الملخص.') {
+      obligations.push(`${prefix}${rep.obligations}`.slice(0, 450));
+    }
+    if (rep.dates && rep.dates !== 'غير محدد في العقد.') {
+      dates.push(`${prefix}${rep.dates}`.slice(0, 300));
+    }
+    if (rep.risks && rep.risks !== 'يُنصح بمراجعة البنود الحساسة مع مختص.') {
+      risks.push(`${prefix}${rep.risks}`.slice(0, 450));
+    }
+    if (Array.isArray(rep.questions)) {
+      rep.questions.forEach(q => {
+        if (q && questionsSet.size < 4) questionsSet.add(String(q).trim());
+      });
+    }
+  });
+
+  const combinedObj = {
+    riskLevel: highestLevel,
+    summary: summaries.join('\n') || `ملخص تحليل العقد "${name}" (${type} - ${country}).`,
+    obligations: obligations.join('\n') || 'راجع الالتزامات والبنود التشغيلية في العقد.',
+    dates: dates.join('\n') || 'غير محدد بوضوح في النص.',
+    risks: risks.join('\n') || 'مراجعة استرشادية أولية؛ يُنصح بالتدقيق القانوني قبل التوقيع.',
+    questions: Array.from(questionsSet)
+  };
+
+  return normalizeReport(combinedObj, combinedObj.summary, combinedObj, fullSourceText);
+}
+
+async function analyzeSingleChunk({ chunkText, country, type, name, partIndex, totalParts }) {
+  const legalContext = getCountryLegalContext(country, type);
+  const partLabel = totalParts > 1 ? ` (الجزء ${partIndex} من ${totalParts})` : '';
+  const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
+المرجع: ${legalContext}
+أجب بـ JSON فقط بالمفاتيح التالية بدون نص خارجي:
+{"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2"]}
+اجعل النقاط مختصرة ومباشرة، واجعل riskLevel إحدى القيم: "منخفض" أو "متوسط" أو "مرتفع".`;
+
+  const userPrompt = `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}${partLabel}\n\nنص العقد:\n${chunkText}`;
+
+  const rawReply = await callGroq({
+    model: GROQ_MODEL,
+    temperature: 0.05,
+    maxTokens: GROQ_MAX_TOKENS,
+    responseFormat: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ]
+  });
+
+  const parsed = safeJsonParse(rawReply);
+  return normalizeReport(parsed, rawReply, {}, chunkText);
+}
+
+async function parsePdfBuffer(buffer) {
+  if (!pdfParseModule) {
+    throw new Error('حزمة قراءة ملفات PDF غير مثبتة على الخادم.');
+  }
+  if (typeof pdfParseModule.PDFParse === 'function') {
+    const parser = new pdfParseModule.PDFParse({ data: buffer });
+    try {
+      const result = await parser.getText();
+      return String(result?.text || '').trim();
+    } finally {
+      if (typeof parser.destroy === 'function') {
+        await parser.destroy().catch(() => {});
+      }
+    }
+  }
+  if (typeof pdfParseModule === 'function') {
+    const data = await pdfParseModule(buffer);
+    return String(data?.text || '').trim();
+  }
+  throw new Error('صيغة حزمة pdf-parse غير مدعومة.');
 }
 
 async function extractTextFromFile(file) {
@@ -265,21 +445,15 @@ async function extractTextFromFile(file) {
   }
 
   if (mime === 'application/pdf' || ext === 'pdf') {
-    const parser = new PDFParse({ data: file.buffer });
-    try {
-      const result = await parser.getText();
-      const text = (result.text || '').trim();
-      if (text.length < 40) {
-        return {
-          mode: 'error',
-          error:
-            'هذا الملف يبدو ممسوحاً ضوئياً (Scanned PDF) ولا يحتوي نصاً قابلاً للنسخ. يُرجى تحويله إلى صور PNG/JPG أو لصق نص العقد.'
-        };
-      }
-      return { mode: 'text', text };
-    } finally {
-      await parser.destroy().catch(() => {});
+    const text = await parsePdfBuffer(file.buffer);
+    if (text.length < 40) {
+      return {
+        mode: 'error',
+        error:
+          'هذا الملف يبدو ممسوحاً ضوئياً (Scanned PDF) ولا يحتوي نصاً قابلاً للنسخ. يُرجى تحويله إلى صور PNG/JPG أو لصق نص العقد.'
+      };
     }
+    return { mode: 'text', text };
   }
 
   if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
@@ -366,72 +540,63 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
       return res.status(400).json({ error: 'يرجى إدخال نص العقد أو إرفاق ملف صالح.' });
     }
 
-    const legalContext = getCountryLegalContext(country, type);
-    const clippedText = clipTextWithNotice(
-      contractText,
-      imageDataUrl ? 2200 : MAX_CONTRACT_TEXT_CHARS
-    );
-
-    const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
-المرجع: ${legalContext}
-أجب بـ JSON فقط بالمفاتيح التالية بدون نص خارجي:
-{"riskPercent":45,"riskLevel":"متوسط","suitabilityPercent":75,"summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2","سؤال 3"]}
-اجعل النقاط موجزة ودقيقة ووضّح أن التحليل استرشادي أولي وليس استشارة ملزمة.`;
-
-    const userContent = imageDataUrl
-      ? [
-          {
-            type: 'text',
-            text: `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\n${
-              clippedText.text ? `ملاحظات أو نص إضافي:\n${clippedText.text}` : 'حلل محتوى العقد الظاهر في الصورة.'
-            }`
-          },
-          {
-            type: 'image_url',
-            image_url: { url: imageDataUrl }
-          }
-        ]
-      : `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\n\nنص العقد:\n${clippedText.text}`;
-
-    const chosenModel = imageDataUrl ? GROQ_VISION_MODEL : GROQ_MODEL;
-
-    let rawReply = '';
-    try {
-      rawReply = await callGroq({
-        model: chosenModel,
-        temperature: 0.2,
-        maxTokens: GROQ_MAX_TOKENS,
-        responseFormat: imageDataUrl ? undefined : { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent }
-        ]
-      });
-    } catch (primaryErr) {
-      if (/حد الرموز في الدقيقة|rate limit/i.test(primaryErr.message)) {
-        throw primaryErr;
-      }
-      rawReply = await callGroq({
-        model: chosenModel,
-        temperature: 0.2,
+    if (imageDataUrl && !contractText) {
+      const legalContext = getCountryLegalContext(country, type);
+      const rawReply = await callGroq({
+        model: GROQ_VISION_MODEL,
+        temperature: 0.05,
         maxTokens: GROQ_MAX_TOKENS,
         messages: [
           {
             role: 'system',
-            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدّم ملخصاً موجزاً للحقوق والالتزامات والتواريخ والمخاطر (مراجعة استرشادية أولية).`
+            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدّم ملخصاً موجزاً للحقوق والالتزامات والتواريخ والمخاطر وسؤالين مقترحين.`
           },
-          { role: 'user', content: userContent }
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\nحلل محتوى العقد الظاهر في الصورة.`
+              },
+              {
+                type: 'image_url',
+                image_url: { url: imageDataUrl }
+              }
+            ]
+          }
         ]
       });
+
+      return res.json({ report: normalizeReport(null, rawReply, {}, name) });
     }
 
-    const parsed = safeJsonParse(rawReply);
-    const report = normalizeReport(parsed, rawReply);
-    if (clippedText.truncated) {
-      report.risks = `${report.risks}\n\n• تم تحليل الجزء الأول من النص (${MAX_CONTRACT_TEXT_CHARS} حرف) للحفاظ على حد الرموز في الدقيقة.`.trim();
+    const { chunks, truncatedByLimit } = splitContractIntoChunks(contractText);
+    const chunkReports = [];
+
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (i > 0) {
+        await sleep(2200);
+      }
+      const partReport = await analyzeSingleChunk({
+        chunkText: chunks[i],
+        country,
+        type,
+        name,
+        partIndex: i + 1,
+        totalParts: chunks.length
+      });
+      chunkReports.push(partReport);
     }
 
-    return res.json({ report });
+    const finalReport = mergeChunkReports(chunkReports, contractText, country, type, name);
+    if (chunks.length > 1 || truncatedByLimit) {
+      const note = truncatedByLimit
+        ? `تم تحليل أول ${MAX_CHUNKS_PER_REQUEST} أجزاء (${MAX_TOTAL_CONTRACT_CHARS} حرف) لضمان استقرار الأداء وعدم تجاوز حد الرموز.`
+        : `تم تحليل العقد بالكامل عبر ${chunks.length} أجزاء متسلسلة لضمان استقرار الأداء.`;
+      finalReport.risks = `${finalReport.risks}\n\n• ${note}`.trim();
+    }
+
+    return res.json({ report: finalReport });
   } catch (err) {
     console.error('analyze-contract error:', err);
     return res.status(500).json({ error: err.message || 'حدث خطأ أثناء تحليل العقد.' });
@@ -454,43 +619,24 @@ app.post('/api/reanalyze-contract', requireAuth, async (req, res) => {
     const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
 المرجع: ${legalContext}
 أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) وأرجع JSON فقط:
-{"riskPercent":45,"riskLevel":"متوسط","suitabilityPercent":75,"summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
+{"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
 
     const userPrompt = `العقد: ${name} | الدولة: ${country} | النوع: ${type}
 المخاطر السابقة: ${previousReport.riskLevel || 'غير محدد'} (${previousReport.riskPercent ?? 'غير محدد'}%)
-البنود السابقة: ${String(previousReport.risks || '').slice(0, 450)}
+البنود السابقة: ${String(previousReport.risks || '').slice(0, 500)}
 إجابات العميل:
-${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 160)} => ${a.answer ? 'صح' : 'خطأ'}`).join('\n')}`;
+${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 150)} => ${a.answer ? 'صح' : 'خطأ'}`).join('\n')}`;
 
-    let rawReply = '';
-    try {
-      rawReply = await callGroq({
-        model: GROQ_MODEL,
-        temperature: 0.2,
-        maxTokens: GROQ_MAX_TOKENS,
-        responseFormat: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ]
-      });
-    } catch (primaryErr) {
-      if (/حد الرموز في الدقيقة|rate limit/i.test(primaryErr.message)) {
-        throw primaryErr;
-      }
-      rawReply = await callGroq({
-        model: GROQ_MODEL,
-        temperature: 0.2,
-        maxTokens: GROQ_MAX_TOKENS,
-        messages: [
-          {
-            role: 'system',
-            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} لخّص تحديث التقييم بناءً على إجابات العميل.`
-          },
-          { role: 'user', content: userPrompt }
-        ]
-      });
-    }
+    const rawReply = await callGroq({
+      model: GROQ_MODEL,
+      temperature: 0.05,
+      maxTokens: GROQ_MAX_TOKENS,
+      responseFormat: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ]
+    });
 
     const parsed = safeJsonParse(rawReply);
     const notes = answers.map(a => `${a.answer ? '✓ صح' : '✗ خطأ'}: ${a.question}`).join('\n');
@@ -499,7 +645,7 @@ ${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 160)} => 
       risks: `${previousReport.risks || ''}\n\nتحديث بناءً على إجاباتك:\n${notes}`.trim()
     };
 
-    return res.json({ report: normalizeReport(parsed, rawReply, fallbackReport) });
+    return res.json({ report: normalizeReport(parsed, rawReply, fallbackReport, fallbackReport.risks) });
   } catch (err) {
     console.error('reanalyze-contract error:', err);
     return res.status(500).json({ error: err.message || 'حدث خطأ أثناء تحديث التحليل.' });
@@ -511,7 +657,7 @@ app.post('/api/advisor', requireAuth, async (req, res) => {
     const country = (req.body.country || '').trim();
     const topic = (req.body.topic || '').trim();
     const role = (req.body.role || '').trim();
-    const question = String(req.body.question || '').trim().slice(0, 2000);
+    const question = String(req.body.question || '').trim().slice(0, 1500);
 
     if (!question) {
       return res.status(400).json({ error: 'السؤال مطلوب.' });
@@ -525,7 +671,7 @@ app.post('/api/advisor', requireAuth, async (req, res) => {
 
     const answer = await callGroq({
       model: GROQ_MODEL,
-      temperature: 0.3,
+      temperature: 0.2,
       maxTokens: GROQ_MAX_TOKENS,
       messages: [
         { role: 'system', content: systemPrompt },

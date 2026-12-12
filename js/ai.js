@@ -35,6 +35,11 @@ export async function askLegalAdvisor({ country, topic, role, question }) {
   return apiFetch('/api/advisor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ country, topic, role, question })
+    body: JSON.stringify({
+      country: String(country || '').trim(),
+      topic: String(topic || '').trim(),
+      role: String(role || '').trim(),
+      question: String(question || '').trim()
+    })
   });
 }

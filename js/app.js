@@ -20,7 +20,7 @@ import { analyzeContract, askLegalAdvisor } from './ai.js';
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-const API_BASE = API_BASE_URL;
+const API_BASE = String(API_BASE_URL || '').replace(/\/+$/, '');
 const countries = ['السعودية', 'البحرين', 'الإمارات', 'الكويت', 'عُمان', 'قطر'];
 const ALLOWED_UPLOAD_EXTS = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'txt', 'doc', 'docx'];
 
@@ -778,6 +778,7 @@ function renderContracts() {
         item.alertEnabled = nextEnabled;
         renderContracts();
         renderRecent();
+        renderNotificationsBadge();
         toast(nextEnabled ? 'تم تفعيل تنبيه انتهاء العقد' : 'تم إيقاف تنبيه العقد');
       } catch (err) {
         console.error(err);
@@ -1376,6 +1377,10 @@ async function deleteContract(id) {
   if (!confirm('هل تريد حذف سجل هذا العقد؟')) return;
   try {
     await deleteDoc(doc(db, 'contracts', id));
+    if (activeAnalysisContext.contractId === id) {
+      activeAnalysisContext.contractId = null;
+      $('#analysisResult')?.classList.add('d-none');
+    }
     await renderAll();
     toast('تم حذف سجل العقد');
   } catch (e) {
@@ -1749,7 +1754,6 @@ function getContractScannerBox() {
     `;
   }
 
-  // استهداف العمود الجانبي اليساري ووضع الماسح فوق مربع "ماذا يشمل التقرير؟"
   const asideCol =
     analyzePage.querySelector('.analyze-aside') ||
     analyzePage.querySelector('.analyze-layout > :last-child');
@@ -2336,7 +2340,8 @@ $('#analysisForm')?.addEventListener('submit', async event => {
     toast('اكتمل المسح والتحليل — اختر حفظ العقد أو عدم حفظه');
   } catch (e) {
     console.error(e);
-    toast('تعذر التحليل: ' + e.message);
+    const msg = String(e?.message || 'حدث خطأ أثناء التحليل');
+    toast(msg.includes('الحد المؤقت') ? msg : 'تعذر التحليل: ' + msg);
   } finally {
     setScannerActiveState(false);
     setBusy(button, false);
