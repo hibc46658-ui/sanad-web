@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>سَنَد | المستشار القانوني الذكي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="toast" class="toast-msg" role="status" aria-live="polite"></div>
+
+<section id="authView" class="auth-shell">
+  <div class="auth-visual">
+    <div class="auth-visual-content">
+      <div class="brand-emblem"><i class="bi bi-shield-check"></i></div>
+      <div class="eyebrow">LEGAL INTELLIGENCE PLATFORM</div>
+      <h1>سَنَد</h1>
+      <h2>حقوقك أوضح، وقراراتك أذكى.</h2>
+      <p>منصة مساعدة قانونية استرشادية لتنظيم العقود وفهم الالتزامات والاستعداد للخطوة القادمة.</p>
+      <div class="auth-features">
+        <span><i class="bi bi-file-earmark-check"></i> تحليل العقود</span>
+        <span><i class="bi bi-chat-square-quote"></i> مستشار تفاعلي</span>
+        <span><i class="bi bi-globe2"></i> أنظمة الخليج</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="auth-panel">
+    <div class="auth-card">
+      <div class="mobile-brand">
+        <div class="brand-emblem"><i class="bi bi-shield-check"></i></div>
+        <b>سَنَد</b>
+      </div>
+      <div class="section-kicker"><i class="bi bi-person-badge"></i> مرحباً بعودتك</div>
+      <h2>تسجيل الدخول</h2>
+      <p class="muted">ادخل إلى مساحة العمل القانونية الخاصة بك.</p>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="active" data-auth="admin"><i class="bi bi-shield-lock"></i> مدير النظام</button>
+        <button type="button" data-auth="client"><i class="bi bi-person"></i> عميل</button>
+      </div>
+
+      <form id="loginForm">
+        <label class="form-label" for="email"><i class="bi bi-envelope"></i> البريد الإلكتروني</label>
+        <div class="input-icon">
+          <i class="bi bi-envelope"></i>
+          <input id="email" class="form-control" type="email" placeholder="name@example.com" required autocomplete="username">
+        </div>
+
+        <label class="form-label mt-3" for="password"><i class="bi bi-key"></i> كلمة المرور</label>
+        <div class="input-icon password-wrap">
+          <i class="bi bi-lock"></i>
+          <input id="password" class="form-control" type="password" placeholder="أدخل كلمة المرور" required autocomplete="current-password">
+          <button type="button" id="togglePassword" aria-label="إظهار كلمة المرور"><i class="bi bi-eye"></i></button>
+        </div>
+
+        <button class="btn btn-primary w-100 mt-4" type="submit" id="loginBtn">
+          <i class="bi bi-box-arrow-in-left"></i> دخول مدير النظام <i class="bi bi-arrow-left"></i>
+        </button>
+        <button type="button" id="forgotPasswordBtn" class="auth-text-btn">
+          <i class="bi bi-question-circle"></i> نسيت كلمة المرور؟
+        </button>
+      </form>
+
+      <div class="auth-divider"><span>ليس لديك حساب؟</span></div>
+      <button type="button" id="showRegisterBtn" class="btn btn-outline-soft w-100">
+        <i class="bi bi-person-plus"></i> إنشاء حساب عميل جديد
+      </button>
+
+      <form id="registerForm" class="d-none mt-3">
+        <h5 class="mb-3"><i class="bi bi-person-plus-fill"></i> إنشاء حساب جديد</h5>
+        <label class="form-label" for="registerName"><i class="bi bi-person"></i> الاسم الكامل <span class="required">*</span></label>
+        <input id="registerName" class="form-control" required maxlength="80" autocomplete="name">
+
+        <label class="form-label mt-3" for="registerPhone"><i class="bi bi-telephone"></i> رقم الجوال <span class="required">*</span></label>
+        <input id="registerPhone" class="form-control" type="tel" required maxlength="20" autocomplete="tel" placeholder="05xxxxxxxx">
+
+        <label class="form-label mt-3" for="registerEmail"><i class="bi bi-envelope"></i> البريد الإلكتروني <span class="required">*</span></label>
+        <input id="registerEmail" class="form-control" type="email" required autocomplete="email">
+
+        <label class="form-label mt-3" for="registerPassword"><i class="bi bi-lock"></i> كلمة المرور <span class="required">*</span></label>
+        <input id="registerPassword" class="form-control" type="password" minlength="8" required autocomplete="new-password" placeholder="8 أحرف على الأقل">
+
+        <label class="form-label mt-3" for="registerConfirm"><i class="bi bi-shield-check"></i> تأكيد كلمة المرور <span class="required">*</span></label>
+        <input id="registerConfirm" class="form-control" type="password" minlength="8" required autocomplete="new-password">
+
+        <div class="terms-box">
+          <div class="d-flex justify-content-between align-items-center">
+            <strong style="font-size:.86rem;"><i class="bi bi-file-earmark-text"></i> شروط الخدمة وسياسة الخصوصية وإخلاء المسؤولية</strong>
+            <button type="button" id="openTermsModalBtn" class="text-link" style="font-size:.8rem;">قراءة كاملة</button>
+          </div>
+          <div class="terms-box-scroll">
+            تُعدّ منصة «سَنَد» أداة مساعدة ومعلوماتية استرشادية أولية فقط لتوضيح مفاهيم العقود والأنظمة بشكل عام، ولا تُعدّ استشارة أو فتوى قانونية ملزمة أو بديلاً عن المحامي المرخص أو الجهات الرسمية المختصة. يتحمل المستخدم مسؤولية مراجعة النصوص النظامية المعتمدة والبيانات المدخلة قبل اتخاذ أي قرار أو توقيع.
+          </div>
+          <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" id="acceptTermsCheck" required>
+            <label class="form-check-label" for="acceptTermsCheck" style="font-size:.82rem;">
+              أوافق على شروط وسياسة الخدمة وأقر بأن المنصة استرشادية وليست استشارة قانونية ملزمة.
+            </label>
+          </div>
+        </div>
+
+        <button class="btn btn-primary w-100 mt-3" type="submit" id="registerBtn">
+          <i class="bi bi-check2-circle"></i> إنشاء الحساب
+        </button>
+        <button type="button" id="backToLoginBtn" class="auth-text-btn">
+          <i class="bi bi-arrow-right"></i> العودة لتسجيل الدخول
+        </button>
+      </form>
+
+      <p class="tiny mt-3">تسجيل الدخول وإنشاء الحساب يعتمدان على اتصال Firebase وقواعد Firestore الصحيحة.</p>
+    </div>
+  </div>
+</section>
+
+<div id="appView" class="app-shell d-none">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <div class="brand-emblem small"><i class="bi bi-shield-check"></i></div>
+      <div><b>سَنَد</b><small id="sidebarBrandSub">المستشار القانوني الذكي</small></div>
+      <button id="closeMenuBtn" class="mobile-close" aria-label="إغلاق القائمة" type="button"><i class="bi bi-x-lg"></i></button>
+    </div>
+
+    <div class="user-mini">
+      <div class="avatar" id="userAvatar">م</div>
+      <div class="user-meta">
+        <b id="userName">مستخدم</b>
+        <small id="userRole">مدير النظام</small>
+      </div>
+      <span class="online-indicator"></span>
+    </div>
+
+    <div class="nav-caption"><i class="bi bi-compass"></i> <span id="navCaptionText">القائمة الرئيسية</span></div>
+    <nav id="sideNav">
+      <button class="nav-link active" data-page="overview" type="button"><i class="bi bi-grid-1x2"></i><span>الرئيسية</span></button>
+      <button class="nav-link" data-page="profile" type="button"><i class="bi bi-person-gear"></i><span>ملفي الشخصي</span></button>
+      <button class="nav-link" data-page="advisor" type="button"><i class="bi bi-chat-square-heart"></i><span>المستشار القانوني</span><em class="nav-tag">جديد</em></button>
+      <button class="nav-link" data-page="analyze" type="button"><i class="bi bi-file-earmark-search"></i><span>تحليل عقد</span></button>
+      <button class="nav-link" data-page="contracts" type="button"><i class="bi bi-folder2-open"></i><span id="contractsNavLabel">العقود المحفوظة</span></button>
+
+      <div class="nav-group admin-only d-none" id="adminClientsNavGroup">
+        <div class="nav-group-row">
+          <button class="nav-link flex-grow-1" data-page="clients" data-clients-section="registered" type="button">
+            <i class="bi bi-people"></i><span>إدارة العملاء</span>
+            <span id="sidebarAdminHelpBadge" class="notif-badge-count d-none">0</span>
+          </button>
+          <button type="button" id="toggleClientsSubmenuBtn" class="nav-arrow-btn" aria-label="توسيع قائمة إدارة العملاء" aria-expanded="false">
+            <i class="bi bi-chevron-down" id="clientsSubmenuArrow"></i>
+          </button>
+        </div>
+        <div class="nav-submenu d-none" id="clientsSubmenu">
+          <button type="button" class="nav-sublink" data-clients-section="registered">
+            <i class="bi bi-person-lines-fill"></i><span>العملاء المسجلون</span>
+          </button>
+          <button type="button" class="nav-sublink" data-clients-section="help">
+            <i class="bi bi-headset"></i><span>رسائل وطلبات المساعدة</span>
+          </button>
+          <button type="button" class="nav-sublink" data-clients-section="broadcast">
+            <i class="bi bi-megaphone"></i><span>مراسلة العملاء</span>
+          </button>
+        </div>
+      </div>
+
+      <button class="nav-link" data-page="laws" type="button"><i class="bi bi-bank"></i><span id="lawsNavLabel">الدول والأنظمة</span></button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <button type="button" id="helpBtn" class="help-mini w-100 text-start border-0 bg-transparent">
+        <i class="bi bi-headset"></i>
+        <div><b>تحتاج مساعدة؟</b><small>إرسال ملاحظة لمدير النظام</small></div>
+      </button>
+      <button id="themeBtn" class="nav-link" type="button"><i class="bi bi-moon-stars"></i><span>الوضع الداكن</span></button>
+      <button id="logoutBtn" class="nav-link logout" type="button"><i class="bi bi-box-arrow-right"></i><span>تسجيل الخروج</span></button>
+    </div>
+  </aside>
+
+  <div class="sidebar-scrim" id="sidebarScrim"></div>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="topbar-start">
+        <button id="menuBtn" class="icon-btn mobile-menu" aria-label="فتح القائمة" type="button"><i class="bi bi-list"></i></button>
+        <button id="backPageBtn" class="icon-btn" aria-label="رجوع للصفحة السابقة" type="button" title="رجوع للصفحة السابقة">
+          <i class="bi bi-arrow-right"></i>
+        </button>
+        <div class="breadcrumb-line">
+          <i class="bi bi-shield-check"></i>
+          <span>سَنَد</span>
+          <i class="bi bi-chevron-left"></i>
+          <b id="currentPageName">الرئيسية</b>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="notificationsBtn" class="icon-btn position-relative" type="button" title="الإشعارات">
+          <i class="bi bi-bell"></i>
+          <span id="notifBadge" class="notif-badge-count d-none">0</span>
+        </button>
+        <div class="system-status"><span></span><i class="bi bi-check2"></i> متصل بالنظام</div>
+        <button id="langBtn" class="icon-btn lang-btn" type="button" title="English"><i class="bi bi-translate"></i></button>
+        <div class="top-avatar" id="topAvatar">م</div>
+      </div>
+    </header>
+
+    <div class="page-wrap">
+      <section class="page active" id="page-overview">
+        <div class="welcome-banner" id="overviewBanner">
+          <div>
+            <div class="eyebrow" id="overviewEyebrow"><i class="bi bi-sparkles"></i> OVERVIEW</div>
+            <h1 id="overviewTitle">أهلاً بك في سند <span>👋</span></h1>
+            <p id="overviewSubtitle">نظرة سريعة على المؤشرات وآخر العقود المسجلة. استخدم القائمة الجانبية للانتقال لأي قسم.</p>
+          </div>
+          <div class="welcome-art">
+            <i class="bi bi-shield-lock"></i>
+            <span class="art-orbit orbit-one"></span>
+            <span class="art-orbit orbit-two"></span>
+          </div>
+        </div>
+
+        <div class="stats-grid" id="overviewStatsGrid">
+          <article class="stat-card clickable-stat" data-go="contracts">
+            <div class="stat-top"><span id="statContractsLabel">العقود المحفوظة</span><div class="stat-icon purple"><i class="bi bi-files"></i></div></div>
+            <strong id="statContracts">0</strong>
+            <small><i class="bi bi-database"></i> العقود المحفوظة</small>
+          </article>
+          <article class="stat-card clickable-stat" data-go="contracts">
+            <div class="stat-top"><span>تحليلات مكتملة</span><div class="stat-icon teal"><i class="bi bi-check2-circle"></i></div></div>
+            <strong id="statAnalyzed">0</strong>
+            <small><i class="bi bi-journal-check"></i> نتائج محفوظة</small>
+          </article>
+          <article class="stat-card clickable-stat" id="overviewReviewCard" data-review-trigger="true">
+            <div class="stat-top"><span>تحتاج مراجعة</span><div class="stat-icon amber"><i class="bi bi-exclamation-triangle"></i></div></div>
+            <strong id="statRisk">0</strong>
+            <small><i class="bi bi-shield-exclamation"></i> نسبة عالية أو ملاحظة</small>
+          </article>
+          <article class="stat-card admin-only clickable-stat" id="overviewClientsCard" data-go="clients" data-clients-section="registered">
+            <div class="stat-top"><span>العملاء</span><div class="stat-icon blue"><i class="bi bi-people"></i></div></div>
+            <strong id="statClients">0</strong>
+            <small><i class="bi bi-person-check"></i> اضغط لعرض العملاء المسجلين</small>
+          </article>
+          <article class="stat-card admin-only clickable-stat" id="overviewHelpCard" data-go="clients" data-clients-section="help">
+            <div class="stat-top"><span>رسائل المساعدة</span><div class="stat-icon amber"><i class="bi bi-headset"></i></div></div>
+            <strong id="statAdminHelp">0</strong>
+            <small><i class="bi bi-envelope"></i> اضغط للرد على الرسائل</small>
+          </article>
+        </div>
+
+        <div class="content-card mt-4">
+          <div class="card-heading">
+            <div>
+              <h5 id="recentContractsTitle"><i class="bi bi-clock-history"></i> أحدث العقود المحفوظة</h5>
+              <p id="recentContractsSub">آخر ما تم حفظه ومتابعة مدته</p>
+            </div>
+            <button class="btn btn-outline-soft" data-go="contracts" type="button">
+              <i class="bi bi-folder2-open"></i> فتح العقود المحفوظة <i class="bi bi-arrow-left"></i>
+            </button>
+          </div>
+          <div class="table-responsive">
+            <table class="table align-middle">
+              <thead>
+                <tr>
+                  <th><i class="bi bi-file-text"></i> اسم العقد</th>
+                  <th><i class="bi bi-geo-alt"></i> الدولة</th>
+                  <th><i class="bi bi-tag"></i> النوع</th>
+                  <th><i class="bi bi-speedometer2"></i> الحالة / الانتهاء</th>
+                  <th><i class="bi bi-calendar3"></i> التاريخ</th>
+                </tr>
+              </thead>
+              <tbody id="recentRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-profile">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-person-gear"></i> ACCOUNT PROFILE</div>
+            <h2>الملف الشخصي</h2>
+            <p>حدّث بياناتك الشخصية والبريد الإلكتروني وكلمة المرور في أي وقت.</p>
+          </div>
+          <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+        </div>
+
+        <div class="analyze-layout">
+          <div class="content-card">
+            <form id="profileInfoForm">
+              <div class="form-section-title">
+                <span>01</span>
+                <div><b>البيانات الأساسية</b><small>الاسم ورقم الجوال والبريد الإلكتروني</small></div>
+              </div>
+
+              <label class="form-label" for="profileNameInput"><i class="bi bi-person"></i> الاسم الكامل</label>
+              <input id="profileNameInput" class="form-control" required maxlength="80">
+
+              <label class="form-label mt-3" for="profilePhoneInput"><i class="bi bi-telephone"></i> رقم الجوال</label>
+              <input id="profilePhoneInput" class="form-control" type="tel" maxlength="20" placeholder="05xxxxxxxx">
+
+              <label class="form-label mt-3" for="profileEmailInput"><i class="bi bi-envelope"></i> البريد الإلكتروني</label>
+              <input id="profileEmailInput" class="form-control" type="email" required>
+
+              <button type="submit" id="saveProfileInfoBtn" class="btn btn-primary mt-4">
+                <i class="bi bi-check2-circle"></i> حفظ بيانات الملف الشخصي
+              </button>
+            </form>
+          </div>
+
+          <div class="content-card">
+            <form id="profilePasswordForm">
+              <div class="form-section-title">
+                <span>02</span>
+                <div><b>تغيير كلمة المرور</b><small>حافظ على أمان حسابك</small></div>
+              </div>
+
+              <label class="form-label" for="currentPasswordInput"><i class="bi bi-key"></i> كلمة المرور الحالية (إن لزم الأمر)</label>
+              <input id="currentPasswordInput" class="form-control" type="password" placeholder="أدخل كلمة المرور الحالية">
+
+              <label class="form-label mt-3" for="newPasswordInput"><i class="bi bi-lock"></i> كلمة المرور الجديدة</label>
+              <input id="newPasswordInput" class="form-control" type="password" minlength="8" required placeholder="8 أحرف على الأقل">
+
+              <label class="form-label mt-3" for="confirmNewPasswordInput"><i class="bi bi-shield-check"></i> تأكيد كلمة المرور الجديدة</label>
+              <input id="confirmNewPasswordInput" class="form-control" type="password" minlength="8" required>
+
+              <button type="submit" id="changePasswordBtn" class="btn btn-primary mt-4">
+                <i class="bi bi-key-fill"></i> تحديث كلمة المرور
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-advisor">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-robot"></i> SANAD LEGAL ASSISTANT</div>
+            <h2>المستشار القانوني</h2>
+            <p>جاوب عن الأسئلة التمهيدية حتى نفهم موضوعك ونوجهك بشكل أفضل.</p>
+          </div>
+          <div class="d-flex gap-2 align-items-center">
+            <span class="soft-pill"><i class="bi bi-stars"></i> جلسة استرشادية</span>
+            <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+          </div>
+        </div>
+
+        <div class="advisor-layout">
+          <div class="chat-panel">
+            <div class="chat-head">
+              <div class="advisor-avatar"><i class="bi bi-robot"></i></div>
+              <div>
+                <b>مستشار سند</b>
+                <small><span class="online-indicator"></span> جاهز لاستقبال سؤالك</small>
+              </div>
+              <button id="resetChatBtn" class="icon-btn ms-auto" type="button" title="بدء محادثة جديدة">
+                <i class="bi bi-arrow-counterclockwise"></i>
+              </button>
+            </div>
+
+            <div id="chatMessages" class="chat-messages" aria-live="polite">
+              <div class="chat-date">بداية المحادثة</div>
+            </div>
+
+            <form id="chatForm" class="chat-composer">
+              <textarea id="chatInput" rows="1" placeholder="اكتب سؤالك القانوني هنا..." aria-label="اكتب سؤالك"></textarea>
+              <button type="submit" class="send-btn" aria-label="إرسال"><i class="bi bi-send-fill"></i></button>
+              <div class="composer-note"><i class="bi bi-lock"></i> لا تكتب أرقام الهوية أو البيانات البنكية أو الأسرار الشخصية.</div>
+            </form>
+          </div>
+
+          <aside class="advisor-aside">
+            <div class="content-card">
+              <div class="aside-icon"><i class="bi bi-ui-checks"></i></div>
+              <h5>كيف يساعدك المستشار؟</h5>
+              <ol class="steps-list">
+                <li><b>اختر الدولة</b><small>لتحديد الإطار النظامي المناسب.</small></li>
+                <li><b>حدد نوع الموضوع</b><small>عمل، إيجار، تجاري، أو غيره.</small></li>
+                <li><b>أجب عن الأسئلة</b><small>حتى تتضح الوقائع الأساسية.</small></li>
+                <li><b>راجع التوجيه</b><small>وتحقق من النصوص الرسمية قبل التصرف.</small></li>
+              </ol>
+            </div>
+            <div class="notice-card">
+              <i class="bi bi-info-circle"></i>
+              <p>المستشار أداة مساعدة معلوماتية استرشادية، ولا يحل محل المحامي أو الجهة المختصة.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-analyze">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-file-earmark-medical"></i> CONTRACT REVIEW</div>
+            <h2>تحليل عقد جديد</h2>
+            <p>أدخل بيانات العقد وأرفق المستند لتهيئته للمراجعة وفق أنظمة الدولة المحددة.</p>
+          </div>
+          <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+        </div>
+
+        <div class="analyze-layout">
+          <div class="content-card form-card">
+            <form id="analysisForm">
+              <div class="form-section-title">
+                <span>01</span>
+                <div><b><i class="bi bi-sliders"></i> بيانات العقد</b><small>حدد الدولة ونوع الاتفاقية</small></div>
+              </div>
+
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label" for="country"><i class="bi bi-globe2"></i> الدولة <span class="required">*</span></label>
+                  <select id="country" class="form-select" required>
+                    <option value="">اختر الدولة</option>
+                    <option>السعودية</option>
+                    <option>البحرين</option>
+                    <option>الإمارات</option>
+                    <option>الكويت</option>
+                    <option>عُمان</option>
+                    <option>قطر</option>
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="contractType"><i class="bi bi-file-earmark-ruled"></i> نوع العقد <span class="required">*</span></label>
+                  <select id="contractType" class="form-select" required>
+                    <option value="">اختر نوع العقد</option>
+                    <option>عقد عمل</option>
+                    <option>عقد إيجار</option>
+                    <option>عقد بيع وشراء</option>
+                    <option>عقد خدمات</option>
+                    <option>عقد شراكة</option>
+                    <option>عقد مقاولة</option>
+                    <option>اتفاقية سرية</option>
+                    <option>أخرى</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="form-label mt-3" for="contractName"><i class="bi bi-card-heading"></i> اسم العقد</label>
+              <input id="contractName" class="form-control" placeholder="مثال: عقد عمل - شركة ...">
+
+              <div class="row g-3 mt-1">
+                <div class="col-md-6">
+                  <label class="form-label" for="contractStartDate"><i class="bi bi-calendar-check"></i> تاريخ بداية العقد (اختياري)</label>
+                  <input id="contractStartDate" class="form-control" type="date">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="contractEndDate"><i class="bi bi-calendar-x"></i> تاريخ نهاية العقد (اختياري)</label>
+                  <input id="contractEndDate" class="form-control" type="date">
+                </div>
+              </div>
+
+              <div class="form-divider"></div>
+
+              <div class="form-section-title">
+                <span>02</span>
+                <div><b><i class="bi bi-file-earmark-text"></i> محتوى العقد</b><small>الصق النص أو اختر ملفاً</small></div>
+              </div>
+
+              <label class="form-label" for="contractText"><i class="bi bi-align-right"></i> نص العقد</label>
+              <textarea id="contractText" class="form-control contract-text" rows="8" placeholder="الصق نص العقد هنا... إذا كان العقد طويلاً يمكنك إرفاق ملف PDF أو صورة."></textarea>
+
+              <div class="upload-zone" id="uploadZone">
+                <input id="contractFile" type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" hidden>
+                <div class="upload-icon"><i class="bi bi-cloud-arrow-up"></i></div>
+                <b>اسحب الملف إلى هنا أو <button type="button" id="browseFile" class="text-link"><i class="bi bi-folder2"></i> تصفح الملفات</button></b>
+                <small><i class="bi bi-paperclip"></i> PDF أو PNG أو JPG أو WEBP أو TXT — حتى 12MB</small>
+                <div id="fileInfo" class="file-info d-none"></div>
+              </div>
+
+              <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="privacyCheck" required>
+                <label class="form-check-label" for="privacyCheck">أقر بأن لدي صلاحية مشاركة هذا المستند للمراجعة، وأتجنب إرفاق بيانات غير ضرورية.</label>
+              </div>
+
+              <button class="btn btn-primary mt-4" type="submit" id="analyzeBtn">
+                <i class="bi bi-stars"></i> تجهيز التحليل
+              </button>
+              <p class="tiny mt-3"><i class="bi bi-info-circle"></i> يعتمد التحليل على خادم سند المتصل بـ Groq وFirebase. راجع التقرير بعناية قبل أي إجراء.</p>
+            </form>
+          </div>
+
+          <aside class="analyze-aside">
+            <div class="content-card">
+              <div class="aside-icon"><i class="bi bi-clipboard2-check"></i></div>
+              <h5>ماذا يشمل التقرير؟</h5>
+              <ul class="feature-list">
+                <li><i class="bi bi-check-circle"></i> ملخص العقد وأطرافه</li>
+                <li><i class="bi bi-check-circle"></i> الحقوق والالتزامات</li>
+                <li><i class="bi bi-check-circle"></i> التواريخ ومدة العقد</li>
+                <li><i class="bi bi-check-circle"></i> البنود التي تستحق الانتباه</li>
+                <li><i class="bi bi-check-circle"></i> حفظ العقد وتفعيل تنبيه الانتهاء</li>
+              </ul>
+            </div>
+            <div class="notice-card">
+              <i class="bi bi-shield-lock"></i>
+              <p>ارفع نسخة لا تحتوي على بيانات حساسة غير لازمة. النتيجة استرشادية وليست بديلاً عن المحامي.</p>
+            </div>
+          </aside>
+        </div>
+
+        <div id="analysisResult" class="content-card result-card d-none"></div>
+      </section>
+
+      <section class="page" id="page-contracts">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-archive"></i> SAVED CONTRACTS</div>
+            <h2 id="contractsPageTitle">العقود المحفوظة</h2>
+            <p id="contractsPageSubtitle">العقود المحفوظة مع متابعة تاريخ البداية والانتهاء وتنبيهات الأيام الـ 3 الأخيرة.</p>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+            <button class="btn btn-primary" data-go="analyze" type="button"><i class="bi bi-plus-lg"></i> تحليل عقد جديد</button>
+          </div>
+        </div>
+
+        <div id="contractExpiryAlertsBox" class="d-none mb-3"></div>
+
+        <div id="clientFilterBanner" class="analysis-section-box d-none">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <i class="bi bi-funnel-fill"></i>
+              <strong id="clientFilterLabel">عرض عقود العميل</strong>
+            </div>
+            <div class="d-flex gap-2">
+              <button type="button" id="backFromClientContractsBtn" class="btn btn-sm btn-primary">
+                <i class="bi bi-arrow-right"></i> رجوع لإدارة العملاء
+              </button>
+              <button type="button" id="clearClientFilterBtn" class="btn btn-sm btn-outline-soft">
+                <i class="bi bi-x-circle"></i> عرض كل العقود
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="content-card">
+          <div class="table-tools">
+            <div class="input-icon search-box">
+              <i class="bi bi-search"></i>
+              <input id="contractSearch" class="form-control" placeholder="ابحث باسم العقد أو الدولة...">
+            </div>
+            <select id="riskFilter" class="form-select filter-select">
+              <option value="all">كل العقود</option>
+              <option value="review">تحتاج مراجعة</option>
+              <option value="low">منخفض</option>
+              <option value="medium">متوسط</option>
+              <option value="high">مرتفع</option>
+            </select>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table align-middle">
+              <thead>
+                <tr>
+                  <th><i class="bi bi-file-text"></i> اسم العقد</th>
+                  <th><i class="bi bi-geo-alt"></i> الدولة / النوع</th>
+                  <th><i class="bi bi-calendar-range"></i> البداية والانتهاء</th>
+                  <th><i class="bi bi-bell"></i> التنبيه</th>
+                  <th><i class="bi bi-speedometer2"></i> المخاطر</th>
+                  <th><i class="bi bi-gear"></i> إجراء</th>
+                </tr>
+              </thead>
+              <tbody id="contractRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-clients">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-people"></i> ADMIN CUSTOMER MANAGEMENT</div>
+            <h2>إدارة العملاء</h2>
+            <p>تنقّل بين العملاء المسجلين، رسائل وطلبات المساعدة، ومراسلة العملاء.</p>
+          </div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span id="adminClientsCountBadge" class="soft-pill"><i class="bi bi-people"></i> العملاء: 0</span>
+            <span id="adminMessagesCountBadge" class="soft-pill"><i class="bi bi-envelope-exclamation"></i> الرسائل: 0</span>
+            <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+            <button id="addClientBtn" class="btn btn-primary" type="button"><i class="bi bi-person-plus"></i> إضافة عميل</button>
+          </div>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap mb-3" id="clientsSectionTabs">
+          <button type="button" class="btn btn-sm btn-primary" data-clients-section="registered">
+            <i class="bi bi-person-lines-fill"></i> العملاء المسجلون
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-soft" data-clients-section="help">
+            <i class="bi bi-headset"></i> رسائل وطلبات المساعدة من العملاء <span id="adminHelpPendingPill" class="notif-badge-count d-none">0</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-soft" data-clients-section="broadcast">
+            <i class="bi bi-megaphone"></i> مراسلة العملاء
+          </button>
+        </div>
+
+        <div class="content-card clients-panel-section" id="clientsSection-registered">
+          <div class="card-heading">
+            <div>
+              <h5><i class="bi bi-people"></i> قائمة العملاء المسجلين</h5>
+              <p>انقر على صف العميل أو زر «عرض العقود» لمشاهدة عقوده مباشرة</p>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table align-middle">
+              <thead>
+                <tr>
+                  <th><i class="bi bi-person"></i> العميل</th>
+                  <th><i class="bi bi-envelope"></i> البريد الإلكتروني</th>
+                  <th><i class="bi bi-telephone"></i> الجوال</th>
+                  <th><i class="bi bi-files"></i> عدد العقود</th>
+                  <th><i class="bi bi-gear"></i> العقود</th>
+                </tr>
+              </thead>
+              <tbody id="clientRows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="content-card clients-panel-section d-none" id="clientsSection-help">
+          <div class="card-heading">
+            <div>
+              <h5><i class="bi bi-headset"></i> رسائل وطلبات المساعدة من العملاء</h5>
+              <p>راجع ملاحظات العملاء وأرسل الرد ليصل للعميل في إشعارات الردود</p>
+            </div>
+          </div>
+          <div id="adminHelpRequestsList"></div>
+        </div>
+
+        <div class="content-card clients-panel-section d-none" id="clientsSection-broadcast">
+          <div class="card-heading">
+            <div>
+              <h5><i class="bi bi-megaphone"></i> مراسلة العملاء (إشعارات الأخبار والتحديثات والصيانة)</h5>
+              <p>أرسل إشعاراً عاماً للعملاء مثلاً عن إصلاحات أو صيانة مجدولة أو تحديثات جديدة</p>
+            </div>
+          </div>
+
+          <form id="broadcastForm">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label" for="broadcastCategory"><i class="bi bi-tag"></i> نوع الإشعار</label>
+                <select id="broadcastCategory" class="form-select">
+                  <option value="تحديثات">تحديثات النظام</option>
+                  <option value="صيانة وإصلاح">صيانة وإصلاح</option>
+                  <option value="أخبار وتنبيهات">أخبار وتنبيهات</option>
+                </select>
+              </div>
+              <div class="col-md-8">
+                <label class="form-label" for="broadcastTitle"><i class="bi bi-card-heading"></i> عنوان التنبيه / الخبر</label>
+                <input id="broadcastTitle" class="form-control" required maxlength="120" placeholder="مثال: تحديث جديد أو صيانة مجدولة للتطبيق">
+              </div>
+            </div>
+
+            <label class="form-label mt-3" for="broadcastMessage"><i class="bi bi-chat-text"></i> نص الرسالة للعملاء</label>
+            <textarea id="broadcastMessage" class="form-control" rows="4" required maxlength="1000" placeholder="مثال: نود إشعاركم بأن التطبيق سيكون في فترة إصلاح/تحديث لفترة قصيرة..."></textarea>
+
+            <button type="submit" id="sendBroadcastBtn" class="btn btn-primary mt-3">
+              <i class="bi bi-send-fill"></i> إرسال الإشعار للعملاء
+            </button>
+          </form>
+
+          <div class="mt-4">
+            <h6 class="fw-bold mb-2"><i class="bi bi-clock-history"></i> الإشعارات المرسلة سابقاً</h6>
+            <div id="adminBroadcastsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-laws">
+        <div class="page-heading">
+          <div>
+            <div class="section-kicker"><i class="bi bi-bank"></i> GCC LEGAL FRAMEWORK</div>
+            <h2 id="lawsPageTitle">الدول والأنظمة</h2>
+            <p id="lawsPageSubtitle">اختر الدولة ونوع النظام لاستعراض النقاط التنظيمية الأساسية.</p>
+          </div>
+          <button type="button" class="btn btn-outline-soft back-page-btn"><i class="bi bi-arrow-right"></i> رجوع</button>
+        </div>
+
+        <div class="content-card mb-3">
+          <div class="row g-3 align-items-end">
+            <div class="col-md-5">
+              <label class="form-label" for="lawCountrySelect"><i class="bi bi-globe2"></i> اختر الدولة</label>
+              <select id="lawCountrySelect" class="form-select">
+                <option value="السعودية">🇸🇦 السعودية</option>
+                <option value="البحرين">🇧🇭 البحرين</option>
+                <option value="الإمارات">🇦🇪 الإمارات</option>
+                <option value="الكويت">🇰🇼 الكويت</option>
+                <option value="عُمان">🇴🇲 عُمان</option>
+                <option value="قطر">🇶🇦 قطر</option>
+              </select>
+            </div>
+            <div class="col-md-7">
+              <label class="form-label d-block"><i class="bi bi-journal-bookmark"></i> اختر نوع النظام / الموضوع</label>
+              <div id="lawTopicChips" class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn active" data-law-topic="نظام العمل">نظام العمل</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="نظام الإيجار">نظام الإيجار</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="النظام التجاري والشركات">النظام التجاري والشركات</button>
+                <button type="button" class="btn btn-sm btn-outline-soft law-chip-btn" data-law-topic="العقود والخدمات">العقود والخدمات</button>
+                <button type="button" class="btn bi-journal-bookmark btn-sm btn-outline-soft law-chip-btn" data-law-topic="المطالبات والمنازعات">المطالبات والمنازعات</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="lawViewerBox" class="analysis-section-box mt-4 mb-0"></div>
+
+          <div id="adminLawEditorBox" class="analysis-section-box mt-3 mb-0 admin-only d-none">
+            <div class="analysis-section-head">
+              <span class="analysis-icon-badge"><i class="bi bi-pencil-square"></i></span>
+              <span>تعديل الأنظمة (صلاحية مدير النظام)</span>
+            </div>
+            <p class="tiny mb-2">عدّل عنوان ونبذة ونقاط النظام للدولة والموضوع المحددين أعلاه ليظهر التحديث للعملاء.</p>
+            <div class="mb-2">
+              <label class="form-label" for="lawTitleInput">عنوان النظام</label>
+              <input type="text" id="lawTitleInput" class="form-control form-control-sm">
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="lawSummaryInput">نبذة النظام والنقاط الأساسية</label>
+              <textarea id="lawSummaryInput" class="form-control" rows="4"></textarea>
+            </div>
+            <button type="button" id="saveLawGuideBtn" class="btn btn-sm btn-primary">
+              <i class="bi bi-check2-circle"></i> حفظ تعديل النظام
+            </button>
+          </div>
+        </div>
+
+        <div class="country-grid">
+          <article class="country-card">
+            <div class="country-flag">🇸🇦</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> السعودية</h5>
+            <p>الأنظمة واللوائح السعودية بحسب نوع العلاقة والموضوع.</p>
+            <button type="button" data-law-country="السعودية"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+          <article class="country-card">
+            <div class="country-flag">🇧🇭</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> البحرين</h5>
+            <p>التشريعات المدنية والعمالية والتجارية ذات الصلة.</p>
+            <button type="button" data-law-country="البحرين"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+          <article class="country-card">
+            <div class="country-flag">🇦🇪</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> الإمارات</h5>
+            <p>التشريعات الاتحادية والمحلية بحسب الإمارة.</p>
+            <button type="button" data-law-country="الإمارات"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+          <article class="country-card">
+            <div class="country-flag">🇰🇼</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> الكويت</h5>
+            <p>القواعد المدنية والعمالية والتجارية ذات الصلة.</p>
+            <button type="button" data-law-country="الكويت"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+          <article class="country-card">
+            <div class="country-flag">🇴🇲</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> عُمان</h5>
+            <p>التشريعات المدنية والعمالية والتنظيمية.</p>
+            <button type="button" data-law-country="عُمان"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+          <article class="country-card">
+            <div class="country-flag">🇶🇦</div>
+            <h5><i class="bi bi-geo-alt-fill"></i> قطر</h5>
+            <p>القوانين المدنية والعمالية والتجارية ذات الصلة.</p>
+            <button type="button" data-law-country="قطر"><i class="bi bi-chat-dots"></i> اسأل المستشار <i class="bi bi-arrow-left"></i></button>
+          </article>
+        </div>
+
+        <div class="notice-card mt-3">
+          <i class="bi bi-info-circle"></i>
+          <p>هذه الصفحة مرجع استرشادي وتنظيمي أولي، وليست بديلاً عن النص النظامي الرسمي المعتمد أو المحامي المختص.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="termsModal" class="sanad-modal-backdrop d-none" role="dialog" aria-modal="true" aria-labelledby="termsModalTitle">
+  <div class="sanad-modal-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 id="termsModalTitle" class="mb-0"><i class="bi bi-file-earmark-check"></i> شروط وسياسة الخدمة وإخلاء المسؤولية</h5>
+      <button type="button" id="closeTermsModal" class="icon-btn" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div style="font-size:.88rem; line-height:1.8;">
+      <p><strong>1. طبيعة الخدمة الإرشادية:</strong> توفر منصة «سَنَد» تحليلاً أولياً وتوجيهات معلوماتية استرشادية للعقود والأنظمة، ولا تُعدّ استشارة قانونية ملزمة أو تمثيلاً نظامياً أو بديلاً عن المحامي المرخص أو الجهة الرسمية المختصة.</p>
+      <p><strong>2. مسؤولية المستخدم:</strong> يقر المستخدم بصلاحيته لمراجعة المستندات المرفوعة، ويتجنب إدخال أرقام الهوية أو البيانات البنكية أو المعلومات الحساسة غير اللازمة، ويتحقق من النصوص الرسمية قبل أي التزام أو إجراء.</p>
+      <p><strong>3. الخصوصية:</strong> تُستخدم البيانات والملفات لأغراض تشغيل الحساب وتقديم التحليل المطلوب وفق سياسة الخصوصية المعتمدة في المنصة.</p>
+    </div>
+    <div class="d-flex justify-content-end mt-3">
+      <button type="button" id="acceptTermsModalBtn" class="btn btn-primary">فهمت وأوافق</button>
+    </div>
+  </div>
+</div>
+
+<div id="helpModal" class="sanad-modal-backdrop d-none" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+  <div class="sanad-modal-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 id="helpModalTitle" class="mb-0"><i class="bi bi-headset"></i> تحتاج مساعدة؟</h5>
+      <button type="button" id="closeHelpModal" class="icon-btn" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <p class="tiny mb-3">اكتب ملاحظتك أو طلب المساعدة وسيتوجه مباشرة إلى مدير النظام، وعند الرد سيصلك إشعار.</p>
+    <form id="helpRequestForm">
+      <label class="form-label" for="helpMessageInput">نص الملاحظة أو المساعدة</label>
+      <textarea id="helpMessageInput" class="form-control" rows="4" required maxlength="1000" placeholder="اكتب رسالتك هنا..."></textarea>
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <button type="button" id="cancelHelpModal" class="btn btn-outline-soft">إلغاء</button>
+        <button type="submit" id="sendHelpBtn" class="btn btn-primary"><i class="bi bi-send"></i> إرسال لمدير النظام</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="notificationsModal" class="sanad-modal-backdrop d-none" role="dialog" aria-modal="true" aria-labelledby="notificationsModalTitle">
+  <div class="sanad-modal-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 id="notificationsModalTitle" class="mb-0"><i class="bi bi-bell"></i> الإشعارات</h5>
+      <button type="button" id="closeNotificationsModal" class="icon-btn" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div id="notificationsList"></div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
