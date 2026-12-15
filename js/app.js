@@ -178,6 +178,26 @@ function setBusy(button, busy, label) {
   }
 }
 
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 75000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { resp, data };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال بالخادم؛ تحقق من اتصال الجوال والشبكة.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function isMobileLayout() {
   return window.innerWidth <= 991;
 }
@@ -1085,15 +1105,18 @@ function renderAdminHelpRequests() {
       setBusy(btn, true, 'جارٍ الإرسال...');
       try {
         const idToken = await currentUser.getIdToken();
-        const resp = await fetch(`${API_BASE}/api/help-requests/${encodeURIComponent(cleanId)}/reply`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${idToken}`
+        const { resp, data } = await fetchJsonWithTimeout(
+          `${API_BASE}/api/help-requests/${encodeURIComponent(cleanId)}/reply`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${idToken}`
+            },
+            body: JSON.stringify({ adminReply: replyText })
           },
-          body: JSON.stringify({ adminReply: replyText })
-        });
-        const data = await resp.json().catch(() => ({}));
+          30000
+        );
         if (!resp.ok) {
           throw new Error(data.error || 'فشل إرسال الرد من الخادم');
         }
@@ -2221,29 +2244,32 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
     setBusy(reBtn, true, 'جارٍ تحديث التحليل...');
     try {
       const token = await currentUser.getIdToken();
-      const resp = await fetch(`${API_BASE}/api/reanalyze-contract`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          country: activeAnalysisContext.country,
-          type: activeAnalysisContext.type,
-          name: activeAnalysisContext.name,
-          previousReport: {
-            riskPercent: activeAnalysisContext.report?.riskPercent ?? null,
-            riskLevel: activeAnalysisContext.report?.riskLevel ?? 'متوسط',
-            suitabilityPercent: activeAnalysisContext.report?.suitabilityPercent ?? null,
-            summary: formatFieldText(activeAnalysisContext.report?.summary, '').slice(0, 1200),
-            obligations: formatFieldText(activeAnalysisContext.report?.obligations, '').slice(0, 1200),
-            dates: formatFieldText(activeAnalysisContext.report?.dates, '').slice(0, 800),
-            risks: formatFieldText(activeAnalysisContext.report?.risks, '').slice(0, 1200)
+      const { resp, data } = await fetchJsonWithTimeout(
+        `${API_BASE}/api/reanalyze-contract`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
           },
-          answers: answeredEntries
-        })
-      });
-      const data = await resp.json();
+          body: JSON.stringify({
+            country: activeAnalysisContext.country,
+            type: activeAnalysisContext.type,
+            name: activeAnalysisContext.name,
+            previousReport: {
+              riskPercent: activeAnalysisContext.report?.riskPercent ?? null,
+              riskLevel: activeAnalysisContext.report?.riskLevel ?? 'متوسط',
+              suitabilityPercent: activeAnalysisContext.report?.suitabilityPercent ?? null,
+              summary: formatFieldText(activeAnalysisContext.report?.summary, '').slice(0, 1200),
+              obligations: formatFieldText(activeAnalysisContext.report?.obligations, '').slice(0, 1200),
+              dates: formatFieldText(activeAnalysisContext.report?.dates, '').slice(0, 800),
+              risks: formatFieldText(activeAnalysisContext.report?.risks, '').slice(0, 1200)
+            },
+            answers: answeredEntries
+          })
+        },
+        75000
+      );
       if (!resp.ok) {
         throw new Error(data.error || 'فشل تحديث التحليل');
       }

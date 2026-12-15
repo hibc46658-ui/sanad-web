@@ -1,5 +1,20 @@
 import { apiFetch } from './firebase.js';
 
+async function postWithRetry(path, options, retries = 1) {
+  try {
+    return await apiFetch(path, options);
+  } catch (err) {
+    const msg = String(err?.message || '');
+    const isTransient =
+      /network|failed to fetch|timeout|temporarily|429|502|503|504|المؤقت/i.test(msg);
+    if (retries > 0 && isTransient) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return postWithRetry(path, options, retries - 1);
+    }
+    throw err;
+  }
+}
+
 export async function analyzeContract({ country, type, name, text, file }) {
   const cleanCountry = String(country || '').trim();
   const cleanType = String(type || '').trim();
@@ -13,13 +28,13 @@ export async function analyzeContract({ country, type, name, text, file }) {
     formData.append('name', cleanName);
     formData.append('text', cleanText);
     formData.append('file', file, file.name);
-    return apiFetch('/api/analyze-contract', {
+    return postWithRetry('/api/analyze-contract', {
       method: 'POST',
       body: formData
     });
   }
 
-  return apiFetch('/api/analyze-contract', {
+  return postWithRetry('/api/analyze-contract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -32,7 +47,7 @@ export async function analyzeContract({ country, type, name, text, file }) {
 }
 
 export async function askLegalAdvisor({ country, topic, role, question }) {
-  return apiFetch('/api/advisor', {
+  return postWithRetry('/api/advisor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

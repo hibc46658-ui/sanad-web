@@ -26,10 +26,33 @@ const db = getFirestore(app);
 // ضع هنا رابط الباكند السحابي إذا كان مرفوعاً، مثلاً: 'https://your-backend.onrender.com'
 const DEFAULT_BACKEND_URL = '';
 
+function isPrivateOrLocalHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase();
+  if (!h || h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  return false;
+}
+
 function resolveApiBaseUrl() {
-  if (typeof window !== 'undefined' && window.SANAD_API_BASE_URL) {
-    return String(window.SANAD_API_BASE_URL).trim().replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const queryApi = (params.get('api') || '').trim().replace(/\/+$/, '');
+      if (queryApi && /^https?:\/\//i.test(queryApi)) {
+        localStorage.setItem('sanadApiBase', queryApi);
+        return queryApi;
+      }
+    } catch {
+      // تجاهل أخطاء قراءة بارامتر الرابط
+    }
+
+    if (window.SANAD_API_BASE_URL) {
+      return String(window.SANAD_API_BASE_URL).trim().replace(/\/+$/, '');
+    }
   }
+
   try {
     const saved = localStorage.getItem('sanadApiBase');
     if (saved && saved.trim()) {
@@ -38,12 +61,20 @@ function resolveApiBaseUrl() {
   } catch {
     // تجاهل أخطاء التخزين المحلي
   }
+
   if (DEFAULT_BACKEND_URL && DEFAULT_BACKEND_URL.trim()) {
     return DEFAULT_BACKEND_URL.trim().replace(/\/+$/, '');
   }
+
   const host = (typeof window !== 'undefined' && window.location?.hostname) || '127.0.0.1';
-  const protocol = (typeof window !== 'undefined' && window.location?.protocol === 'https:') ? 'https:' : 'http:';
-  return `${protocol}//${host}:3000`;
+  const pageProtocol = (typeof window !== 'undefined' && window.location?.protocol) || 'http:';
+
+  if (isPrivateOrLocalHost(host)) {
+    const protocol = pageProtocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${host}:3000`;
+  }
+
+  return `${pageProtocol === 'https:' ? 'https:' : 'http:'}//${host}:3000`;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
@@ -66,6 +97,19 @@ function sanitizeHeaders(rawHeaders = {}) {
   return headers;
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 75000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function apiFetch(path, options = {}) {
   const user = auth.currentUser;
   if (!user) throw new Error('يجب تسجيل الدخول أولاً.');
@@ -79,14 +123,18 @@ export async function apiFetch(path, options = {}) {
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const targetUrl = `${API_BASE_URL}${normalizedPath}`;
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 75000;
 
   let response;
   try {
-    response = await fetch(targetUrl, {
+    response = await fetchWithTimeout(targetUrl, {
       ...options,
       headers
-    });
+    }, timeoutMs);
   } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error(`انتهت مهلة الاتصال بالخادم (${targetUrl}). تأكد من أن الخادم يعمل ويستجيب من الجوال.`);
+    }
     throw new Error(`تعذر الاتصال بالخادم (${targetUrl}). تأكد من تشغيل الخادم أو صحة الرابط.`);
   }
 

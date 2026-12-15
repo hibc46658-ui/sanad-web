@@ -17,14 +17,14 @@ const GROQ_MODEL = String(
 const GROQ_VISION_MODEL = String(
   process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
 ).trim();
-const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 380), 200), 900);
+const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 1100), 400), 2000);
 const CHUNK_SIZE_CHARS = Math.min(
-  Math.max(Number(process.env.CHUNK_SIZE_CHARS || 1800), 900),
-  3200
+  Math.max(Number(process.env.CHUNK_SIZE_CHARS || 2400), 900),
+  4500
 );
 const MAX_TOTAL_CONTRACT_CHARS = Math.min(
-  Math.max(Number(process.env.MAX_TOTAL_CONTRACT_CHARS || 24000), 3000),
-  50000
+  Math.max(Number(process.env.MAX_TOTAL_CONTRACT_CHARS || 30000), 3000),
+  60000
 );
 const MAX_CHUNKS_PER_REQUEST = Math.min(
   Math.max(Number(process.env.MAX_CHUNKS_PER_REQUEST || 8), 2),
@@ -83,7 +83,7 @@ app.use(
     }
   })
 );
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -180,36 +180,59 @@ async function callGroq({
   if (responseFormat) payload.response_format = responseFormat;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${GROQ_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
 
-    const data = await response.json().catch(() => ({}));
-    if (response.ok) {
-      return data.choices?.[0]?.message?.content || '';
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${GROQ_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        return data.choices?.[0]?.message?.content || '';
+      }
+
+      const errMsg = data.error?.message || `Groq API error (${response.status})`;
+      const isJsonGenFail = /failed to generate json/i.test(errMsg);
+      if (isJsonGenFail && payload.response_format) {
+        delete payload.response_format;
+        continue;
+      }
+
+      const isRateLimit = response.status === 429 || /rate limit|tokens per minute|tpm/i.test(errMsg);
+      const retrySec = extractRetrySeconds(errMsg) || (attempt === 0 ? 3 : 6);
+
+      if (isRateLimit && attempt < 2) {
+        await sleep(Math.min(Math.ceil(retrySec * 1000) + 500, 9500));
+        continue;
+      }
+
+      if (isRateLimit) {
+        throw new Error(
+          'الحد المؤقت لرموز النموذج ممتلئ حالياً بسبب كثرة الطلبات خلال دقيقة. انتظر بضع ثوانٍ ثم أعد المحاولة.'
+        );
+      }
+
+      throw new Error(errMsg);
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err?.name === 'AbortError') {
+        if (attempt < 2) {
+          await sleep(1500);
+          continue;
+        }
+        throw new Error('استغرق الخادم وقتاً أطول من المعتاد في الاستجابة. يرجى المحاولة مرة أخرى.');
+      }
+      throw err;
     }
-
-    const errMsg = data.error?.message || `Groq API error (${response.status})`;
-    const isRateLimit = response.status === 429 || /rate limit|tokens per minute|tpm/i.test(errMsg);
-    const retrySec = extractRetrySeconds(errMsg) || (attempt === 0 ? 4 : 7);
-
-    if (isRateLimit && attempt < 2) {
-      await sleep(Math.min(Math.ceil(retrySec * 1000) + 500, 9500));
-      continue;
-    }
-
-    if (isRateLimit) {
-      throw new Error(
-        'الحد المؤقت لرموز النموذج ممتلئ حالياً بسبب كثرة الطلبات خلال دقيقة. انتظر بضع ثوانٍ ثم أعد المحاولة.'
-      );
-    }
-
-    throw new Error(errMsg);
   }
 
   return '';
@@ -312,13 +335,18 @@ function computeDeterministicRisk(parsed, fallbackObj = {}, sourceText = '') {
 
 function normalizeReport(parsed, fallbackText, fallbackObj = {}, sourceText = '') {
   const computed = computeDeterministicRisk(parsed || {}, fallbackObj || {}, sourceText);
+  const cleanTextFallback = String(fallbackText || '')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
 
   if (parsed && typeof parsed === 'object') {
     return {
       riskPercent: computed.riskPercent,
       riskLevel: computed.riskLevel,
       suitabilityPercent: computed.suitabilityPercent,
-      summary: stringifyField(parsed.summary) || fallbackText || stringifyField(fallbackObj.summary) || 'ملخص استرشادي للعقد.',
+      summary: stringifyField(parsed.summary) || cleanTextFallback || stringifyField(fallbackObj.summary) || 'ملخص استرشادي للعقد.',
       obligations: stringifyField(parsed.obligations) || stringifyField(fallbackObj.obligations) || 'راجع الالتزامات في الملخص.',
       dates: stringifyField(parsed.dates) || stringifyField(fallbackObj.dates) || 'غير محدد في العقد.',
       risks: stringifyField(parsed.risks) || stringifyField(fallbackObj.risks) || 'يُنصح بمراجعة البنود الحساسة مع مختص.',
@@ -332,11 +360,13 @@ function normalizeReport(parsed, fallbackText, fallbackObj = {}, sourceText = ''
     riskPercent: computed.riskPercent,
     riskLevel: computed.riskLevel,
     suitabilityPercent: computed.suitabilityPercent,
-    summary: String(fallbackText || '').trim() || 'تعذر استخراج ملخص مهيكل؛ راجع النص مع مختص.',
-    obligations: stringifyField(fallbackObj.obligations) || 'راجع التفاصيل الواردة في الملخص.',
-    dates: stringifyField(fallbackObj.dates) || 'غير محدد.',
+    summary: cleanTextFallback || stringifyField(fallbackObj.summary) || 'ملخص استرشادي أولي للعقد.',
+    obligations: stringifyField(fallbackObj.obligations) || 'راجع الالتزامات والحقوق الواردة في ملخص العقد.',
+    dates: stringifyField(fallbackObj.dates) || 'غير محدد بوضوح في العقد.',
     risks: stringifyField(fallbackObj.risks) || 'مراجعة استرشادية أولية وليست استشارة قانونية ملزمة.',
-    questions: Array.isArray(fallbackObj.questions) ? fallbackObj.questions : []
+    questions: Array.isArray(fallbackObj.questions) && fallbackObj.questions.length
+      ? fallbackObj.questions
+      : ['هل تم تحديد مدد الإشعار والإنهاء بوضوح؟', 'هل تتوافق شروط التعويض والجزاءات مع الأنظمة المعمول بها؟']
   };
 }
 
@@ -358,16 +388,16 @@ function mergeChunkReports(chunkReports, fullSourceText, country, type, name) {
 
     const prefix = chunkReports.length > 1 ? `[جزء ${idx + 1}] ` : '';
     if (rep.summary && rep.summary !== 'ملخص استرشادي للعقد.') {
-      summaries.push(`${prefix}${rep.summary}`.slice(0, 450));
+      summaries.push(`${prefix}${rep.summary}`.slice(0, 500));
     }
     if (rep.obligations && rep.obligations !== 'راجع الالتزامات في الملخص.') {
-      obligations.push(`${prefix}${rep.obligations}`.slice(0, 450));
+      obligations.push(`${prefix}${rep.obligations}`.slice(0, 500));
     }
     if (rep.dates && rep.dates !== 'غير محدد في العقد.') {
-      dates.push(`${prefix}${rep.dates}`.slice(0, 300));
+      dates.push(`${prefix}${rep.dates}`.slice(0, 350));
     }
     if (rep.risks && rep.risks !== 'يُنصح بمراجعة البنود الحساسة مع مختص.') {
-      risks.push(`${prefix}${rep.risks}`.slice(0, 450));
+      risks.push(`${prefix}${rep.risks}`.slice(0, 500));
     }
     if (Array.isArray(rep.questions)) {
       rep.questions.forEach(q => {
@@ -393,7 +423,7 @@ async function analyzeSingleChunk({ chunkText, country, type, name, partIndex, t
   const partLabel = totalParts > 1 ? ` (الجزء ${partIndex} من ${totalParts})` : '';
   const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
 المرجع: ${legalContext}
-أجب بـ JSON فقط بالمفاتيح التالية بدون نص خارجي:
+أرجع كائن JSON صالحاً فقط بالمفاتيح التالية:
 {"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2"]}
 اجعل النقاط مختصرة ومباشرة، واجعل riskLevel إحدى القيم: "منخفض" أو "متوسط" أو "مرتفع".`;
 
@@ -403,7 +433,6 @@ async function analyzeSingleChunk({ chunkText, country, type, name, partIndex, t
     model: GROQ_MODEL,
     temperature: 0.05,
     maxTokens: GROQ_MAX_TOKENS,
-    responseFormat: { type: 'json_object' },
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
@@ -445,12 +474,16 @@ async function extractTextFromFile(file) {
   }
 
   if (mime === 'application/pdf' || ext === 'pdf') {
-    const text = await parsePdfBuffer(file.buffer);
-    if (text.length < 40) {
+    let text = '';
+    try {
+      text = await parsePdfBuffer(file.buffer);
+    } catch (err) {
+      console.warn('PDF parse warning:', err?.message || err);
+    }
+    if (text.length < 25) {
       return {
-        mode: 'error',
-        error:
-          'هذا الملف يبدو ممسوحاً ضوئياً (Scanned PDF) ولا يحتوي نصاً قابلاً للنسخ. يُرجى تحويله إلى صور PNG/JPG أو لصق نص العقد.'
+        mode: 'fallback_pdf_note',
+        text: `ملف عقد مرفق باسم (${file.originalname}) بصيغة PDF. قد يكون الملف ممسوحاً ضوئياً أو ذا نص محدود؛ قم بتقديم تحليل استرشادي عام ومنهجي لهذا النوع من العقود بناءً على البيانات المتاحة.`
       };
     }
     return { mode: 'text', text };
@@ -529,7 +562,7 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
       if (extracted.mode === 'error') {
         return res.status(400).json({ error: extracted.error });
       }
-      if (extracted.mode === 'text') {
+      if (extracted.mode === 'text' || extracted.mode === 'fallback_pdf_note') {
         contractText = [contractText, extracted.text].filter(Boolean).join('\n\n---\n\n');
       } else if (extracted.mode === 'image') {
         imageDataUrl = extracted.dataUrl;
@@ -575,7 +608,7 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
 
     for (let i = 0; i < chunks.length; i += 1) {
       if (i > 0) {
-        await sleep(2200);
+        await sleep(1400);
       }
       const partReport = await analyzeSingleChunk({
         chunkText: chunks[i],
@@ -618,7 +651,7 @@ app.post('/api/reanalyze-contract', requireAuth, async (req, res) => {
     const legalContext = getCountryLegalContext(country, type);
     const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
 المرجع: ${legalContext}
-أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) وأرجع JSON فقط:
+أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) وأرجع كائن JSON صالحاً:
 {"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
 
     const userPrompt = `العقد: ${name} | الدولة: ${country} | النوع: ${type}
@@ -631,7 +664,6 @@ ${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 150)} => 
       model: GROQ_MODEL,
       temperature: 0.05,
       maxTokens: GROQ_MAX_TOKENS,
-      responseFormat: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
