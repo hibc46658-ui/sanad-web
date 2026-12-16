@@ -35,46 +35,54 @@ function isPrivateOrLocalHost(hostname) {
   return false;
 }
 
+function normalizeBaseUrl(rawUrl) {
+  const cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (/^https?:\/\//i.test(cleaned)) return cleaned;
+  return `http://${cleaned}`;
+}
+
 function resolveApiBaseUrl() {
   if (typeof window !== 'undefined') {
     try {
       const params = new URLSearchParams(window.location.search || '');
-      const queryApi = (params.get('api') || '').trim().replace(/\/+$/, '');
-      if (queryApi && /^https?:\/\//i.test(queryApi)) {
-        localStorage.setItem('sanadApiBase', queryApi);
-        return queryApi;
+      const queryApi = (params.get('api') || '').trim();
+      if (queryApi) {
+        const normalizedQueryApi = normalizeBaseUrl(queryApi);
+        localStorage.setItem('sanadApiBase', normalizedQueryApi);
+        return normalizedQueryApi;
       }
     } catch {
       // تجاهل أخطاء قراءة بارامتر الرابط
     }
 
     if (window.SANAD_API_BASE_URL) {
-      return String(window.SANAD_API_BASE_URL).trim().replace(/\/+$/, '');
+      return normalizeBaseUrl(window.SANAD_API_BASE_URL);
     }
   }
 
   try {
     const saved = localStorage.getItem('sanadApiBase');
     if (saved && saved.trim()) {
-      return saved.trim().replace(/\/+$/, '');
+      return normalizeBaseUrl(saved);
     }
   } catch {
     // تجاهل أخطاء التخزين المحلي
   }
 
   if (DEFAULT_BACKEND_URL && DEFAULT_BACKEND_URL.trim()) {
-    return DEFAULT_BACKEND_URL.trim().replace(/\/+$/, '');
+    return normalizeBaseUrl(DEFAULT_BACKEND_URL);
   }
 
   const host = (typeof window !== 'undefined' && window.location?.hostname) || '127.0.0.1';
   const pageProtocol = (typeof window !== 'undefined' && window.location?.protocol) || 'http:';
+  const protocol = pageProtocol === 'https:' ? 'https:' : 'http:';
 
   if (isPrivateOrLocalHost(host)) {
-    const protocol = pageProtocol === 'https:' ? 'https:' : 'http:';
     return `${protocol}//${host}:3000`;
   }
 
-  return `${pageProtocol === 'https:' ? 'https:' : 'http:'}//${host}:3000`;
+  return `${protocol}//${host}:3000`;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
@@ -97,7 +105,7 @@ function sanitizeHeaders(rawHeaders = {}) {
   return headers;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 75000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 80000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -123,7 +131,7 @@ export async function apiFetch(path, options = {}) {
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const targetUrl = `${API_BASE_URL}${normalizedPath}`;
-  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 75000;
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 80000;
 
   let response;
   try {

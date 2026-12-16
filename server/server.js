@@ -14,10 +14,8 @@ const GROQ_API_KEY = String(process.env.GROQ_API_KEY || '').trim();
 const GROQ_MODEL = String(
   process.env.GROQ_MODEL || process.env.GROQ_TEXT_MODEL || 'llama-3.3-70b-versatile'
 ).trim();
-const GROQ_VISION_MODEL = String(
-  process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
-).trim();
-const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 1100), 400), 2000);
+const GROQ_VISION_MODEL = String(process.env.GROQ_VISION_MODEL || '').trim();
+const GROQ_MAX_TOKENS = Math.min(Math.max(Number(process.env.GROQ_MAX_TOKENS || 1200), 400), 2200);
 const CHUNK_SIZE_CHARS = Math.min(
   Math.max(Number(process.env.CHUNK_SIZE_CHARS || 2400), 900),
   4500
@@ -75,7 +73,8 @@ app.use(
       if (
         allowedOrigins.includes(origin) ||
         /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(origin) ||
-        origin.endsWith('.github.io')
+        origin.endsWith('.github.io') ||
+        /\.(ngrok-free\.app|ngrok\.io|trycloudflare\.com|loca\.lt|onrender\.com)$/i.test(origin)
       ) {
         return cb(null, true);
       }
@@ -286,28 +285,19 @@ function normalizeLevel(rawLevel, fallbackScore = 45) {
   return 'منخفض';
 }
 
+function countPatternMatches(text, regex) {
+  if (!text) return 0;
+  const globalRegex = new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`);
+  const matches = text.match(globalRegex);
+  return matches ? matches.length : 0;
+}
+
 function computeDeterministicRisk(parsed, fallbackObj = {}, sourceText = '') {
   const rawLevel = parsed?.riskLevel ?? parsed?.risk_level ?? fallbackObj?.riskLevel;
   const rawScore = Number(String(parsed?.riskPercent ?? parsed?.risk_percent ?? '').replace('%', '').trim());
-  const baseLevel = normalizeLevel(
-    rawLevel,
-    Number.isFinite(rawScore) && rawScore >= 0 && rawScore <= 100 ? rawScore : 45
-  );
+  const hasModelScore = Number.isFinite(rawScore) && rawScore >= 0 && rawScore <= 100;
 
-  const stableText = String(sourceText || '').slice(0, 6000);
-  const highRiskKeywords = /(جزائي|غرامة|تعويض|فسخ|إنهاء تعسفي|تنازل|غير محدد|مبهم|مخالفة نظام|مسؤولية غير محدودة|شرط مجحف|عدم منافسة|إخلاء مسؤولية)/i;
-  const hasSevereClauses = highRiskKeywords.test(stableText);
-
-  let riskPercent = 45;
-  if (baseLevel === 'مرتفع') {
-    riskPercent = hasSevereClauses ? 75 : 68;
-  } else if (baseLevel === 'متوسط') {
-    riskPercent = hasSevereClauses ? 55 : 45;
-  } else {
-    riskPercent = hasSevereClauses ? 30 : 15;
-  }
-
-  const finalLevel = riskPercent >= 65 ? 'مرتفع' : riskPercent >= 35 ? 'متوسط' : 'منخفض';
+  const baseLevel = normalizeLevel(rawLevel, hasModelScore ? rawScore : 45);
 
   const summary = stringifyField(parsed?.summary ?? fallbackObj?.summary, '');
   const obligations = stringifyField(parsed?.obligations ?? fallbackObj?.obligations, '');
@@ -317,14 +307,40 @@ function computeDeterministicRisk(parsed, fallbackObj = {}, sourceText = '') {
     ? parsed.questions
     : (Array.isArray(fallbackObj?.questions) ? fallbackObj.questions : []);
 
-  let completeness = 45;
-  if (summary.length > 30) completeness += 15;
-  if (obligations.length > 25) completeness += 15;
-  if (dates.length > 8 && !/غير محدد/i.test(dates)) completeness += 10;
-  if (risksText.length > 20) completeness += 10;
-  if (questions.length >= 2) completeness += 5;
+  const combinedCorpus = `${sourceText || ''}\n${risksText}\n${summary}`.slice(0, 12000);
 
-  const suitabilityPercent = Math.max(35, Math.min(95, completeness));
+  const severeClauseRegex = /(جزائي|غرامة|تعويض|فسخ|إنهاء تعسفي|تنازل|غير محدد|مبهم|مخالفة نظام|مسؤولية غير محدودة|شرط مجحف|عدم منافسة|إخلاء مسؤولية|تأخير|إخلال|نزاع|قضائي|تحكيم)/i;
+  const severeHits = Math.min(countPatternMatches(combinedCorpus, severeClauseRegex), 8);
+
+  const missingClausesRegex = /(غير محدد|غير مذكور|مفقود|ناقص|لا يوجد|غامض|بدون تحديد|يُتفق عليه لاحق)/i;
+  const missingHits = Math.min(countPatternMatches(`${risksText}\n${dates}\n${obligations}`, missingClausesRegex), 6);
+
+  let riskScore;
+  if (hasModelScore) {
+    riskScore = Math.round(rawScore * 0.65 + (14 + severeHits * 5 + missingHits * 4) * 0.35);
+  } else {
+    const levelAnchor = baseLevel === 'مرتفع' ? 72 : baseLevel === 'متوسط' ? 46 : 20;
+    riskScore = levelAnchor + (severeHits - 2) * 3 + (missingHits - 1) * 2;
+  }
+
+  if (Array.isArray(fallbackObj?.answers) && fallbackObj.answers.length) {
+    const falseAnswers = fallbackObj.answers.filter(a => a && a.answer === false).length;
+    const trueAnswers = fallbackObj.answers.filter(a => a && a.answer === true).length;
+    riskScore += falseAnswers * 6 - trueAnswers * 4;
+  }
+
+  const riskPercent = Math.max(5, Math.min(96, Math.round(riskScore)));
+  const finalLevel = riskPercent >= 65 ? 'مرتفع' : riskPercent >= 35 ? 'متوسط' : 'منخفض';
+
+  let completeness = 35;
+  if (summary.length > 35) completeness += 15;
+  if (obligations.length > 30) completeness += 15;
+  if (dates.length > 8 && !/غير محدد|غير مذكور/i.test(dates)) completeness += 12;
+  if (risksText.length > 25) completeness += 11;
+  if (questions.length >= 2) completeness += 7;
+  if (String(sourceText || '').trim().length > 250) completeness += 5;
+
+  const suitabilityPercent = Math.max(30, Math.min(98, completeness));
 
   return {
     riskPercent,
@@ -379,11 +395,15 @@ function mergeChunkReports(chunkReports, fullSourceText, country, type, name) {
   const dates = [];
   const risks = [];
   const questionsSet = new Set();
+  const scores = [];
 
   chunkReports.forEach((rep, idx) => {
     const lvl = normalizeLevel(rep.riskLevel, rep.riskPercent);
     if ((levelRank[lvl] || 1) > (levelRank[highestLevel] || 1)) {
       highestLevel = lvl;
+    }
+    if (typeof rep.riskPercent === 'number' && Number.isFinite(rep.riskPercent)) {
+      scores.push(rep.riskPercent);
     }
 
     const prefix = chunkReports.length > 1 ? `[جزء ${idx + 1}] ` : '';
@@ -406,8 +426,13 @@ function mergeChunkReports(chunkReports, fullSourceText, country, type, name) {
     }
   });
 
+  const avgScore = scores.length
+    ? Math.round(scores.reduce((acc, n) => acc + n, 0) / scores.length)
+    : undefined;
+
   const combinedObj = {
     riskLevel: highestLevel,
+    ...(typeof avgScore === 'number' ? { riskPercent: avgScore } : {}),
     summary: summaries.join('\n') || `ملخص تحليل العقد "${name}" (${type} - ${country}).`,
     obligations: obligations.join('\n') || 'راجع الالتزامات والبنود التشغيلية في العقد.',
     dates: dates.join('\n') || 'غير محدد بوضوح في النص.',
@@ -424,8 +449,8 @@ async function analyzeSingleChunk({ chunkText, country, type, name, partIndex, t
   const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
 المرجع: ${legalContext}
 أرجع كائن JSON صالحاً فقط بالمفاتيح التالية:
-{"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2"]}
-اجعل النقاط مختصرة ومباشرة، واجعل riskLevel إحدى القيم: "منخفض" أو "متوسط" أو "مرتفع".`;
+{"riskPercent":48,"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["سؤال 1","سؤال 2"]}
+احسب riskPercent بدقة من 5 إلى 95 بناءً على خطورة البنود والغموض والنواقص الفعلية في هذا النص دون تثبيت رقم واحد، واجعل riskLevel إحدى القيم: "منخفض" أو "متوسط" أو "مرتفع".`;
 
   const userPrompt = `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}${partLabel}\n\nنص العقد:\n${chunkText}`;
 
@@ -575,32 +600,55 @@ app.post('/api/analyze-contract', requireAuth, upload.single('file'), async (req
 
     if (imageDataUrl && !contractText) {
       const legalContext = getCountryLegalContext(country, type);
-      const rawReply = await callGroq({
-        model: GROQ_VISION_MODEL,
+      if (GROQ_VISION_MODEL) {
+        try {
+          const rawReply = await callGroq({
+            model: GROQ_VISION_MODEL,
+            temperature: 0.05,
+            maxTokens: GROQ_MAX_TOKENS,
+            messages: [
+              {
+                role: 'system',
+                content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدّم ملخصاً موجزاً للحقوق والالتزامات والتواريخ والمخاطر وسؤالين مقترحين.`
+              },
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\nحلل محتوى العقد الظاهر في الصورة.`
+                  },
+                  {
+                    type: 'image_url',
+                    image_url: { url: imageDataUrl }
+                  }
+                ]
+              }
+            ]
+          });
+          return res.json({ report: normalizeReport(null, rawReply, {}, name) });
+        } catch (visionErr) {
+          console.warn('Vision model fallback to text guidance:', visionErr?.message || visionErr);
+        }
+      }
+
+      const fallbackGuidance = await callGroq({
+        model: GROQ_MODEL,
         temperature: 0.05,
         maxTokens: GROQ_MAX_TOKENS,
         messages: [
           {
             role: 'system',
-            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدّم ملخصاً موجزاً للحقوق والالتزامات والتواريخ والمخاطر وسؤالين مقترحين.`
+            content: `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد". ${legalContext} قدم تحليلاً استرشادياً منظماً لـ (${type}) في (${country}) مع توضيح أن الصورة المرفقة (${name}) تحتاج نصها أو نسخة PDF قابلة للقراءة لمراجعة البنود التفصيلية بدقة.`
           },
           {
             role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: `الدولة: ${country}\nنوع العقد: ${type}\nاسم العقد: ${name}\nحلل محتوى العقد الظاهر في الصورة.`
-              },
-              {
-                type: 'image_url',
-                image_url: { url: imageDataUrl }
-              }
-            ]
+            content: `الدولة: ${country}\nنوع العقد: ${type}\nاسم الملف/الصورة: ${name}\nتم إرفاق صورة عقد (${name}) ولكن نموذج الرؤية غير مفعل حالياً في المزود. قدّم مراجعة استرشادية أولية للحقوق والالتزامات والتواريخ والمخاطر الشائعة لهذا النوع من العقود.`
           }
         ]
       });
 
-      return res.json({ report: normalizeReport(null, rawReply, {}, name) });
+      return res.json({ report: normalizeReport(null, fallbackGuidance, {}, name) });
     }
 
     const { chunks, truncatedByLimit } = splitContractIntoChunks(contractText);
@@ -652,7 +700,7 @@ app.post('/api/reanalyze-contract', requireAuth, async (req, res) => {
     const systemPrompt = `أنت مساعد تحليل عقود استرشادي لنظام "سَنَد".
 المرجع: ${legalContext}
 أعد تقييم العقد بناءً على إجابات العميل (صح / خطأ) وأرجع كائن JSON صالحاً:
-{"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
+{"riskPercent":52,"riskLevel":"متوسط","summary":"...","obligations":"...","dates":"...","risks":"...","questions":["..."]}`;
 
     const userPrompt = `العقد: ${name} | الدولة: ${country} | النوع: ${type}
 المخاطر السابقة: ${previousReport.riskLevel || 'غير محدد'} (${previousReport.riskPercent ?? 'غير محدد'}%)
@@ -674,10 +722,11 @@ ${answers.map((a, i) => `${i + 1}. ${String(a.question || '').slice(0, 150)} => 
     const notes = answers.map(a => `${a.answer ? '✓ صح' : '✗ خطأ'}: ${a.question}`).join('\n');
     const fallbackReport = {
       ...previousReport,
+      answers,
       risks: `${previousReport.risks || ''}\n\nتحديث بناءً على إجاباتك:\n${notes}`.trim()
     };
 
-    return res.json({ report: normalizeReport(parsed, rawReply, fallbackReport, fallbackReport.risks) });
+    return res.json({ report: normalizeReport(parsed, rawReply, { ...fallbackReport, answers }, fallbackReport.risks) });
   } catch (err) {
     console.error('reanalyze-contract error:', err);
     return res.status(500).json({ error: err.message || 'حدث خطأ أثناء تحديث التحليل.' });

@@ -133,11 +133,11 @@ function formatFieldText(value, fallback = 'غير متاح') {
 
 function parsePercentValue(value, fallback = 45) {
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return Math.max(5, Math.min(95, Math.round(value)));
+    return Math.max(0, Math.min(100, Math.round(value)));
   }
   const cleaned = Number(String(value ?? '').replace('%', '').trim());
-  if (Number.isFinite(cleaned) && cleaned > 0) {
-    return Math.max(5, Math.min(95, Math.round(cleaned)));
+  if (Number.isFinite(cleaned)) {
+    return Math.max(0, Math.min(100, Math.round(cleaned)));
   }
   return fallback;
 }
@@ -178,7 +178,7 @@ function setBusy(button, busy, label) {
   }
 }
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 75000) {
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 80000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -202,8 +202,63 @@ function isMobileLayout() {
   return window.innerWidth <= 991;
 }
 
+function ensureVerticalSlideStyle() {
+  if (document.getElementById('sanadVerticalSidebarStyle')) return;
+  const style = document.createElement('style');
+  style.id = 'sanadVerticalSidebarStyle';
+  style.textContent = `
+    #sidebar.vertical-slide {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
+      will-change: transform;
+      touch-action: pan-y;
+    }
+    @media (max-width: 991px) {
+      #sidebar.vertical-slide {
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-height: 78vh !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      #sidebar.vertical-slide:not(.vertical-open) {
+        transform: translateY(100%) !important;
+      }
+      #sidebar.vertical-slide.from-top:not(.vertical-open) {
+        transform: translateY(-100%) !important;
+      }
+      #sidebar.vertical-slide.vertical-open {
+        transform: translateY(0) !important;
+      }
+    }
+    @media (min-width: 992px) {
+      #sidebar.vertical-slide:not(.vertical-open) {
+        transform: translateY(100%) !important;
+      }
+      #sidebar.vertical-slide.from-top:not(.vertical-open) {
+        transform: translateY(-100%) !important;
+      }
+      #sidebar.vertical-slide.vertical-open {
+        transform: translateY(0) !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function setVerticalSidebarOpen(openState) {
+  const sidebar = $('#sidebar');
+  if (!sidebar) return;
+  ensureVerticalSlideStyle();
+  sidebar.classList.add('vertical-slide');
+  sidebar.classList.toggle('vertical-open', Boolean(openState));
+}
+
 function closeSidebar() {
   $('#sidebar')?.classList.remove('open');
+  setVerticalSidebarOpen(false);
   $('#sidebarScrim')?.classList.remove('show');
 }
 
@@ -214,11 +269,13 @@ function toggleSidebarMenu() {
   if (!sidebar) return;
 
   if (isMobileLayout()) {
-    const willOpen = !sidebar.classList.contains('open');
+    const willOpen = !sidebar.classList.contains('open') && !sidebar.classList.contains('vertical-open');
     sidebar.classList.toggle('open', willOpen);
+    setVerticalSidebarOpen(willOpen);
     scrim?.classList.toggle('show', willOpen);
   } else {
     const collapsed = shell?.classList.toggle('sidebar-collapsed');
+    setVerticalSidebarOpen(!collapsed);
     localStorage.setItem('sanadSidebarCollapsed', String(Boolean(collapsed)));
   }
 }
@@ -1678,8 +1735,13 @@ onAuthStateChanged(auth, async user => {
 });
 
 const savedSidebarState = localStorage.getItem('sanadSidebarCollapsed') === 'true';
-if (savedSidebarState && !isMobileLayout()) {
+if (!isMobileLayout() && savedSidebarState) {
   $('.app-shell')?.classList.add('sidebar-collapsed');
+  setVerticalSidebarOpen(false);
+} else if (!isMobileLayout()) {
+  setVerticalSidebarOpen(true);
+} else {
+  setVerticalSidebarOpen(false);
 }
 
 $('#menuBtn')?.addEventListener('click', e => {
@@ -1700,11 +1762,17 @@ window.addEventListener('resize', () => {
   if (!isMobileLayout()) {
     $('#sidebar')?.classList.remove('open');
     $('#sidebarScrim')?.classList.remove('show');
-    if (localStorage.getItem('sanadSidebarCollapsed') === 'true') {
+    const isCollapsed = localStorage.getItem('sanadSidebarCollapsed') === 'true';
+    if (isCollapsed) {
       $('.app-shell')?.classList.add('sidebar-collapsed');
+      setVerticalSidebarOpen(false);
+    } else {
+      setVerticalSidebarOpen(true);
     }
   } else {
     $('.app-shell')?.classList.remove('sidebar-collapsed');
+    const isOpen = $('#sidebar')?.classList.contains('open');
+    setVerticalSidebarOpen(Boolean(isOpen));
   }
 });
 
@@ -2268,7 +2336,7 @@ function renderAnalysis(result, name, country, type, contractId = null, savedAns
             answers: answeredEntries
           })
         },
-        75000
+        80000
       );
       if (!resp.ok) {
         throw new Error(data.error || 'فشل تحديث التحليل');
